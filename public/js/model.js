@@ -151,6 +151,10 @@ export function createProject(opts = {}) {
       elements: opts.elements || defaultTrackElements(width),
     },
     structures: opts.structures || [],
+    // tratti di pista fuori gara (vie di fuga, rallentamento, rientro box)
+    runoffs: [],
+    // zone funzionali: atleti, giudici, pubblico... possono uscire dall'area
+    zones: [],
     startGate: { ...DEFAULT_START_GATE },
     startRamp: { ...DEFAULT_START_RAMP },
     rules: { ...DEFAULT_RULES },
@@ -227,6 +231,42 @@ export function elementSides(opts = {}, fallback = 5) {
     leftStart, rightStart, leftEnd, rightEnd,
     widthStart: leftStart + rightStart,
     widthEnd: leftEnd + rightEnd,
+  };
+}
+
+/* ------------------------------------------------- vie di fuga e zone */
+
+export const ZONE_KINDS = [
+  { key: 'atleti', name: 'Area atleti', w: 12, h: 8, color: '#2f8f5b' },
+  { key: 'giudici', name: 'Giudici', w: 6, h: 4, color: '#1766d6' },
+  { key: 'partenza', name: 'Pre-griglia', w: 8, h: 5, color: '#7a4fd6' },
+  { key: 'pubblico', name: 'Pubblico', w: 20, h: 6, color: '#b7791f' },
+  { key: 'servizi', name: 'Servizi', w: 6, h: 6, color: '#5b6b7c' },
+  { key: 'soccorso', name: 'Soccorso', w: 6, h: 5, color: '#d64545' },
+  { key: 'altro', name: 'Altra zona', w: 8, h: 6, color: '#5b6b7c' },
+];
+export function zoneKind(key) { return ZONE_KINDS.find((z) => z.key === key) || ZONE_KINDS[ZONE_KINDS.length - 1]; }
+
+export function makeZone(key = 'atleti', at = { x: 0, y: 0 }, opts = {}) {
+  const k = zoneKind(key);
+  const w = +opts.w || k.w, h = +opts.h || k.h;
+  return {
+    id: uid('zn'), kind: k.key, name: opts.name || k.name,
+    points: opts.points || [
+      { x: at.x - w / 2, y: at.y - h / 2 },
+      { x: at.x + w / 2, y: at.y - h / 2 },
+      { x: at.x + w / 2, y: at.y + h / 2 },
+      { x: at.x - w / 2, y: at.y + h / 2 },
+    ],
+  };
+}
+
+export function makeRunoff(at = { x: 0, y: 0 }, heading = 0, width = 4, opts = {}) {
+  return {
+    id: uid('ro'),
+    name: opts.name || 'Via di fuga',
+    start: { x: at.x, y: at.y, heading },
+    elements: opts.elements || [makeElement('straight', { length: 12, widthStart: width })],
   };
 }
 
@@ -311,6 +351,26 @@ export function normalizeProject(raw) {
     }),
   };
   if (!out.track.elements.length) out.track.elements = defaultTrackElements(out.track.defaultWidth);
+
+  out.zones = (Array.isArray(raw.zones) ? raw.zones : []).map((z) => {
+    const pts = Array.isArray(z.points) && z.points.length >= 3
+      ? z.points.map((q) => ({ x: +q.x || 0, y: +q.y || 0 })) : null;
+    const base = makeZone(z.kind || 'altro', { x: 0, y: 0 }, { name: z.name, points: pts });
+    return { ...base, id: z.id || base.id };
+  });
+  out.runoffs = (Array.isArray(raw.runoffs) ? raw.runoffs : []).map((r) => ({
+    id: r.id || uid('ro'),
+    name: typeof r.name === 'string' && r.name ? r.name.slice(0, 40) : 'Via di fuga',
+    start: {
+      x: +(r.start?.x ?? 0), y: +(r.start?.y ?? 0), heading: +(r.start?.heading ?? 0),
+    },
+    elements: (Array.isArray(r.elements) ? r.elements : []).map((e) => {
+      const sides = elementSides(e, 4);
+      return e.type === 'arc'
+        ? { id: e.id || uid('el'), type: 'arc', radius: Math.max(0, +e.radius || 0), angle: G.clamp(+e.angle || 90, 1, 350), dir: e.dir === 'right' ? 'right' : 'left', ...sides }
+        : { id: e.id || uid('el'), type: 'straight', length: Math.max(0.2, +e.length || 8), ...sides };
+    }),
+  })).filter((r) => r.elements.length);
 
   out.structures = (Array.isArray(raw.structures) ? raw.structures : []).map((s) => ({
     ...makeStructure(s.key || 'generica'),

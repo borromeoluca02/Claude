@@ -568,3 +568,5 @@ body.onHome .top .tbtn[data-act="go.home"]{display:none}
 .ft .ico,.tbtn .ico{width:20px;height:20px;display:block}
 .tbtn .ico{width:19px;height:19px}
 .tbtn.danger:hover{background:rgba(214,69,69,.28)}
+.zdot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.libb.zoneb b{display:flex;align-items:center}

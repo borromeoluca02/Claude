@@ -3,10 +3,11 @@
 import * as G from './geometry.js';
 import {
   createProject, normalizeProject, makeArea, makeStructure, makeElement,
+  makeZone, makeRunoff, ZONE_KINDS, uid,
   DEFAULT_RULES, DEFAULT_START_GATE, DEFAULT_START_RAMP, libraryItem,
 } from './model.js';
 import { rulePreset, categoryInfo, ROLLER } from './regulation.js';
-import { analyze, validStationRanges, extendTo, bakeTrack, projectPoint, frameAt, edgePaths, closeToStartOptions, connectToStationOptions } from './track.js';
+import { analyze, validStationRanges, extendTo, bakeTrack, bakeRunoff, projectPoint, frameAt, edgePaths, closeToStartOptions, connectToStationOptions } from './track.js';
 import { generateCandidates, autoPlaceStructures } from './generator.js';
 import { render, fitView, toScreen, fmtM, fmt } from './render.js';
 import { attachInteractions } from './interact.js';
@@ -334,6 +335,8 @@ function selectedElement() {
 function elIndex(id) { return state.project.track.elements.findIndex((e) => e.id === id); }
 function stIndex(id) { return state.project.structures.findIndex((s) => s.id === id); }
 function elById(id) { return state.project.track.elements.find((e) => e.id === id) || null; }
+/** punto del mondo al centro della vista, dove nascono i nuovi oggetti */
+function viewCenterWorld() { return { x: state.view.cx, y: state.view.cy }; }
 
 function centerOn(point) {
   state.view.cx = point.x; state.view.cy = point.y;
@@ -693,6 +696,93 @@ const actions = {
     window.open(mapsLink(c.lat, c.lon, 19), '_blank', 'noopener');
   },
   'map.clearKey': () => { state.mapsKey = ''; store.setMapsKey(''); paintPanel(); paintTools(); paint(); },
+
+  /* --- zone funzionali e vie di fuga --- */
+  'zone.add': (kind) => {
+    const c = viewCenterWorld();
+    const z = makeZone(kind || 'atleti', c);
+    state.project.zones.push(z);
+    state.selection = { kind: 'zone', id: z.id };
+    state.flyout = null;
+    commit();
+    toast(`«${z.name}» aggiunta: trascinala dove serve, i pallini ne cambiano la forma`);
+  },
+  'zone.del': (id) => {
+    state.project.zones = state.project.zones.filter((z) => z.id !== id);
+    if (state.selection && state.selection.id === id) state.selection = null;
+    commit();
+  },
+  'zone.dup': (id) => {
+    const z = state.project.zones.find((x) => x.id === id);
+    if (!z) return;
+    const copia = { ...z, id: uid('zn'), points: z.points.map((p) => ({ x: p.x + 2, y: p.y - 2 })) };
+    state.project.zones.push(copia);
+    state.selection = { kind: 'zone', id: copia.id };
+    commit();
+  },
+  'zone.rect': (id) => {
+    // riporta la zona a un rettangolo con le stesse dimensioni d'ingombro
+    const z = state.project.zones.find((x) => x.id === id);
+    if (!z) return;
+    const b = G.polygonBounds(z.points);
+    z.points = [{ x: b.minX, y: b.minY }, { x: b.maxX, y: b.minY }, { x: b.maxX, y: b.maxY }, { x: b.minX, y: b.maxY }];
+    commit();
+  },
+  'runoff.add': () => {
+    const t = state.project.track;
+    const baked = state.analysis.baked;
+    let at = viewCenterWorld(), heading = 0;
+    const sel = state.selection && state.selection.kind === 'element'
+      ? baked.elements.find((e) => e.id === state.selection.id) : null;
+    const base = sel || baked.elements[baked.elements.length - 1];
+    if (base) {
+      // nasce tangente alla fine del tratto scelto, spostata di lato
+      const f = frameAt(baked, base.endStation);
+      const n = G.leftOf(f.heading);
+      at = G.add(f.point, G.mul(n, (f.right ?? f.width / 2) + 2.5));
+      heading = f.heading * G.RAD;
+    }
+    const r = makeRunoff({ x: G.round(at.x, 2), y: G.round(at.y, 2) }, G.round(heading, 1), Math.max(3, (t.defaultWidth || 5) - 1));
+    state.project.runoffs.push(r);
+    state.selection = { kind: 'runoff', id: r.id };
+    state.flyout = null;
+    commit();
+    toast('Via di fuga aggiunta: si trascina, e il pallino in fondo la allunga');
+  },
+  'runoff.addStraight': (id) => {
+    const r = state.project.runoffs.find((x) => x.id === id);
+    if (!r) return;
+    const w = r.elements.length ? r.elements[r.elements.length - 1].widthEnd : 4;
+    r.elements.push(makeElement('straight', { length: 8, widthStart: w }));
+    commit();
+  },
+  'runoff.addArc': (id) => {
+    const r = state.project.runoffs.find((x) => x.id === id);
+    if (!r) return;
+    const w = r.elements.length ? r.elements[r.elements.length - 1].widthEnd : 4;
+    r.elements.push(makeElement('arc', { radius: 4, angle: 60, dir: 'left', widthStart: w }));
+    commit();
+  },
+  'runoff.delLast': (id) => {
+    const r = state.project.runoffs.find((x) => x.id === id);
+    if (!r || r.elements.length <= 1) return;
+    r.elements.pop();
+    commit();
+  },
+  'runoff.del': (id) => {
+    state.project.runoffs = state.project.runoffs.filter((r) => r.id !== id);
+    if (state.selection && state.selection.id === id) state.selection = null;
+    commit();
+  },
+  'runoff.width': (id) => {
+    const r = state.project.runoffs.find((x) => x.id === id);
+    if (!r) return;
+    const w = Math.max(2, (r.elements[0] ? r.elements[0].widthStart : 4));
+    const nw = w >= 6 ? 3 : w + 1;
+    r.elements.forEach((e) => { e.leftStart = e.rightStart = e.leftEnd = e.rightEnd = nw / 2; syncWidths(e); });
+    commit();
+    toast(`Via di fuga larga ${fmtM(nw, 2)}`);
+  },
 
   /* --- area --- */
   'area.shape': (shape) => { regenerateArea(shape); commit(); fit(); },
@@ -1531,6 +1621,44 @@ const api = {
     if (info && info.level === 'bad') toast(info.reasons[0] || 'Tratto fuori regola', true);
   },
   previewTo,
+  /* trascinamento di zone e vie di fuga */
+  dragExtra(drag, wp) {
+    const snap = (v) => (state.snap ? Math.round(v * 4) / 4 : G.round(v, 2));
+    if (drag.kind === 'zone') {
+      const z = state.project.zones.find((x) => x.id === drag.id);
+      if (!z) return;
+      const dx = wp.x - drag.from.x, dy = wp.y - drag.from.y;
+      z.points = drag.orig.map((p) => ({ x: snap(p.x + dx), y: snap(p.y + dy) }));
+    } else if (drag.kind === 'zonevtx') {
+      const z = state.project.zones.find((x) => x.id === drag.id);
+      if (!z || !z.points[drag.index]) return;
+      z.points[drag.index] = { x: snap(wp.x), y: snap(wp.y) };
+    } else if (drag.kind === 'runoff') {
+      const r = state.project.runoffs.find((x) => x.id === drag.id);
+      if (!r) return;
+      r.start.x = snap(drag.orig.x + (wp.x - drag.from.x));
+      r.start.y = snap(drag.orig.y + (wp.y - drag.from.y));
+    } else if (drag.kind === 'runoffend') {
+      // la coda della via di fuga segue il puntatore: si allunga o si ruota
+      const r = state.project.runoffs.find((x) => x.id === drag.id);
+      if (!r || !r.elements.length) return;
+      const bk = bakeRunoff(r);
+      const last = r.elements[r.elements.length - 1];
+      const bel = bk.elements[bk.elements.length - 1];
+      if (last.type === 'straight') {
+        const d = G.dirOf(bel.startHeading);
+        last.length = Math.max(0.5, G.round(G.dot(G.sub(wp, bel.startPoint), d), 2));
+      } else {
+        const a0 = Math.atan2(bel.startPoint.y - bel.center.y, bel.startPoint.x - bel.center.x);
+        const a1 = Math.atan2(wp.y - bel.center.y, wp.x - bel.center.x);
+        let sweep = (a1 - a0) * (last.dir === 'right' ? -1 : 1);
+        while (sweep < 0) sweep += 2 * Math.PI;
+        last.angle = G.clamp(G.round(sweep * G.RAD, 1), 1, 350);
+      }
+    }
+    live();
+  },
+
   /* trascinamento di una maniglia della carreggiata: allarga o stringe un
      solo lato. Con Maiusc muove i due lati insieme, con Alt tutto il tratto. */
   dragWidth(drag, wp) {

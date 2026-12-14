@@ -5,7 +5,8 @@
    conformità al regolamento. */
 
 import * as G from './geometry.js';
-import { edgePaths, frameAt, footprint, startGateGeometry, startRampGeometry, finishBandCells } from './track.js';
+import { edgePaths, frameAt, footprint, startGateGeometry, startRampGeometry, finishBandCells, bakeRunoff } from './track.js';
+import { zoneKind } from './model.js';
 import { tileLayer } from './basemap.js';
 import { fmt, fmtM, raceSummary } from './render.js';
 import { GROUP_LABELS } from './model.js';
@@ -67,6 +68,9 @@ svg.plate .lane{fill:#e9eef4;stroke:none}
 svg.plate .edge{fill:none;stroke:#111;stroke-width:.5}
 svg.plate .axis{fill:none;stroke:#444;stroke-width:.25;stroke-dasharray:3 1.6}
 svg.plate .obst{fill:#d8e6db;stroke:#111;stroke-width:.4}
+svg.plate .zone{fill-opacity:.1;stroke-width:.4;stroke-dasharray:3 2}
+svg.plate .runoff{fill:#9aa6b4;fill-opacity:.25;stroke:none}
+svg.plate .runoffEdge{fill:none;stroke:#6b7886;stroke-width:.4;stroke-dasharray:4 2.5}
 svg.plate .obst.bad{fill:#f4dada}
 svg.plate .gate{fill:#fdf6d8;stroke:#111;stroke-width:.35}
 svg.plate .gateline{fill:none;stroke:#111;stroke-width:.25;stroke-dasharray:2.2 1.6}
@@ -268,6 +272,28 @@ export function platePlan(project, analysis, opts = {}) {
   // area di gara
   const apts = project.area.points.map(P);
   o += poly(apts, 'area');
+
+  // zone funzionali (atleti, giudici...): possono uscire dall'area
+  for (const z of project.zones || []) {
+    const k = zoneKind(z.kind);
+    const zd = z.points.map(P).map((q, i) => `${i ? 'L' : 'M'}${q.x.toFixed(2)},${q.y.toFixed(2)}`).join('') + 'Z';
+    o += `<path class="zone" style="stroke:${k.color};fill:${k.color}" d="${zd}"/>`;
+    const c = P(G.polygonCentroid(z.points));
+    o += `<text x="${c.x.toFixed(2)}" y="${(c.y + 1).toFixed(2)}" class="t22 c b" style="fill:${k.color}">${esc(z.name)}</text>`;
+  }
+
+  // vie di fuga: pista fuori gara
+  for (const r of project.runoffs || []) {
+    const bk = bakeRunoff(r);
+    if (!bk.elements.length) continue;
+    const ep = edgePaths(bk);
+    o += poly([...ep.left, ...ep.right.slice().reverse()].map(P), 'runoff');
+    o += poly(ep.left.map(P), 'runoffEdge', false);
+    o += poly(ep.right.map(P), 'runoffEdge', false);
+    const f = frameAt(bk, bk.totalLength / 2);
+    const c = P(f.point);
+    o += T(c.x, c.y + 1, r.name, 't22 c');
+  }
 
   // corridoio
   if (baked.elements.length) {

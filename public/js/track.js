@@ -1053,4 +1053,9 @@ export function connectToStationOptions(baked, station, width, radii = [2, 2.5, 
     .filter((s) => s.elements.length);
 }
 
+/** geometria di una via di fuga: stessa costruzione del tracciato di gara */
+export function bakeRunoff(r) {
+  return bakeTrack({ track: { start: r.start, elements: r.elements } });
+}
+
 export { libraryItem };

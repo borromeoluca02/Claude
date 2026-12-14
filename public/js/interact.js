@@ -89,6 +89,29 @@ export function attachInteractions(svg, api) {
 
     if (hit) {
       switch (hit.pick) {
+        case 'zone': {
+          const z = st.project.zones.find((x) => x.id === hit.id);
+          api.select({ kind: 'zone', id: hit.id });
+          if (z) drag = { kind: 'zone', id: hit.id, orig: z.points.map((p) => ({ ...p })), from: wp };
+          return;
+        }
+        case 'zonevtx': {
+          const z = st.project.zones.find((x) => x.id === hit.id);
+          api.select({ kind: 'zone', id: hit.id });
+          if (z) drag = { kind: 'zonevtx', id: hit.id, index: hit.index, orig: { ...z.points[hit.index] }, from: wp };
+          return;
+        }
+        case 'runoff': {
+          const r = st.project.runoffs.find((x) => x.id === hit.id);
+          api.select({ kind: 'runoff', id: hit.id });
+          if (r) drag = { kind: 'runoff', id: hit.id, orig: { ...r.start }, from: wp };
+          return;
+        }
+        case 'runoffend': {
+          api.select({ kind: 'runoff', id: hit.id });
+          drag = { kind: 'runoffend', id: hit.id, from: wp };
+          return;
+        }
         case 'vertex':
           drag = { kind: 'vertex', index: hit.index, orig: { ...st.project.area.points[hit.index] }, from: wp };
           api.select({ kind: 'vertex', id: String(hit.index) });
@@ -223,6 +246,10 @@ export function attachInteractions(svg, api) {
       const a = Math.atan2(s.y - wp.y, s.x - wp.x) * G.RAD;
       s.heading = st.snap ? Math.round(a / 5) * 5 : Math.round(a * 10) / 10;
       api.live();
+      return;
+    }
+    if (drag.kind === 'zone' || drag.kind === 'zonevtx' || drag.kind === 'runoff' || drag.kind === 'runoffend') {
+      api.dragExtra(drag, wp);
       return;
     }
     if (drag.kind === 'width') {

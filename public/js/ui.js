@@ -6,6 +6,8 @@ import { STRUCTURE_LIBRARY, GROUP_LABELS } from './model.js';
 import { ROLLER, SKATE, CATEGORIES, categoryInfo, REG_SOURCE } from './regulation.js';
 import { fmt, fmtM, thumbSVG, raceSummary } from './render.js';
 import { PROVIDERS, provider, worldToLatLon, formatLatLon, validCustomUrl } from './basemap.js';
+import { ZONE_KINDS, zoneKind } from './model.js';
+import { bakeRunoff } from './track.js';
 import { buildPlateSet, autoScale, sheetSize, SHEETS, SCALES } from './plate.js';
 
 /* ------------------------------------------------- lettura/scrittura path */
@@ -158,7 +160,77 @@ function areaPanel(state) {
       ${btn('area.normalize', 'Porta a origine')}
     </div>
   </section>
+  ${extrasSection(state)}
   ${basemapSection(state)}`;
+}
+
+/* -------------------------------------- zone funzionali e vie di fuga */
+
+export function extrasSection(state) {
+  const p = state.project;
+  const zs = p.zones || [], rs = p.runoffs || [];
+  const selId = state.selection ? state.selection.id : null;
+
+  const zoneList = zs.map((z) => {
+    const k = zoneKind(z.kind);
+    const b = G.polygonBounds(z.points);
+    const sel = selId === z.id;
+    return `<div class="elCard${sel ? ' sel' : ''}" data-zone="${z.id}">
+      <div class="elHead">
+        <span class="zdot" style="background:${k.color}"></span>
+        <b>${e(z.name)}</b>
+        <span class="dim">${fmt(Math.abs(G.polygonArea(z.points)), 0)} m² · ${fmt(b.w, 1)}×${fmt(b.h, 1)} m</span>
+      </div>
+      <div class="flds">
+        ${txt('Nome', `zones.${zs.indexOf(z)}.name`, z.name)}
+      </div>
+      <div class="row tight">
+        ${btn('zone.rect', 'Riporta a rettangolo', 'mini', z.id)}
+        ${btn('zone.dup', 'Duplica', 'mini', z.id)}
+        ${btn('zone.del', 'Elimina', 'mini danger', z.id)}
+      </div>
+    </div>`;
+  }).join('');
+
+  const runoffList = rs.map((r, i) => {
+    const bk = bakeRunoff(r);
+    const sel = selId === r.id;
+    const w = r.elements.length ? r.elements[0].widthStart : 4;
+    return `<div class="elCard${sel ? ' sel' : ''}" data-runoff="${r.id}">
+      <div class="elHead"><b>${e(r.name)}</b>
+        <span class="dim">${fmtM(bk.totalLength, 1)} · larga ${fmtM(w, 2)} · ${r.elements.length} tratti</span>
+      </div>
+      <div class="flds">
+        ${txt('Nome', `runoffs.${i}.name`, r.name)}
+        ${num('Direzione', `runoffs.${i}.start.heading`, r.start.heading, { step: 5, unit: '°' })}
+        ${num('X', `runoffs.${i}.start.x`, r.start.x, { step: 0.5 })}
+        ${num('Y', `runoffs.${i}.start.y`, r.start.y, { step: 0.5 })}
+      </div>
+      <div class="row tight">
+        ${btn('runoff.addStraight', '+ rettilineo', 'mini', r.id)}
+        ${btn('runoff.addArc', '+ curva', 'mini', r.id)}
+        ${btn('runoff.delLast', '− ultimo', 'mini', r.id)}
+        ${btn('runoff.width', 'Larghezza', 'mini', r.id)}
+        ${btn('runoff.del', 'Elimina', 'mini danger', r.id)}
+      </div>
+    </div>`;
+  }).join('');
+
+  return `
+  <section class="grp">
+    <h3>Zone funzionali <span class="dim">${zs.length || 'nessuna'}</span></h3>
+    <div class="lib">${ZONE_KINDS.map((k) => `<button class="libb zoneb" data-act="zone.add:${k.key}">
+      <b><span class="zdot" style="background:${k.color}"></span>${e(k.name)}</b>
+      <i class="dim">${k.w} × ${k.h} m</i></button>`).join('')}</div>
+    <p class="hint">Si trascinano dove servono e possono uscire dall'area di gara: servono a mostrare dove stanno atleti, giudici, pubblico e servizi. Selezionandone una compaiono i pallini per cambiarne la forma.</p>
+    ${zoneList}
+  </section>
+  <section class="grp">
+    <h3>Vie di fuga <span class="dim">${rs.length || 'nessuna'}</span></h3>
+    <div class="row">${btn('runoff.add', '+ Via di fuga', 'primary')}</div>
+    <p class="hint">Pezzi di pista <b>fuori dal tracciato di gara</b>, disegnati in grigio: servono a far rallentare e rientrare gli atleti. Non entrano nello sviluppo né nei controlli di regolamento. Nascono attaccate alla fine del tratto selezionato.</p>
+    ${runoffList}
+  </section>`;
 }
 
 /* ------------------------------------------------ sfondo satellitare */
@@ -829,6 +901,7 @@ const ICO = {
   globe: `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><ellipse cx="12" cy="12" rx="3.4" ry="8"/><path d="M4.4 9.2h15.2M4.4 14.8h15.2"/></svg>`,
   blocks: `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="13" width="7" height="6.5" rx="1"/><rect x="13.5" y="13" width="7" height="6.5" rx="1"/><rect x="8.5" y="4.5" width="7" height="6.5" rx="1"/></svg>`,
   wand: `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19 16 8"/><path d="m14.5 4.5 1.2 2.6 2.8 1-2.8 1-1.2 2.6-1.1-2.6-2.9-1 2.9-1z"/><path d="M19 14.5l.7 1.5 1.6.6-1.6.6-.7 1.5-.7-1.5-1.6-.6 1.6-.6z"/></svg>`,
+  zones: `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="8" height="6" rx="1.2"/><rect x="13" y="4.5" width="8" height="6" rx="1.2" stroke-dasharray="3 2"/><rect x="3" y="13.5" width="18" height="6" rx="1.2" stroke-dasharray="3 2"/></svg>`,
   nodes: `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 17.5c0-6 4.5-11 12-11"/><circle cx="6" cy="17.5" r="2.3"/><circle cx="18" cy="6.5" r="2.3"/></svg>`,
   trash: `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 6.5h15"/><path d="M9 6.5V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v1.5"/><path d="M6.5 6.5 7.4 19a1 1 0 0 0 1 .9h7.2a1 1 0 0 0 1-.9l.9-12.5"/><path d="M10 10v6M14 10v6"/></svg>`,
 };
@@ -856,6 +929,7 @@ export function toolbarHTML(state) {
     toolBtn('area.toggleEdit', ICO.area, 'Modifica i lati dell\'area', state.mode === 'area'),
     toolBtn('fly:map', ICO.globe, 'Sfondo satellitare sotto il disegno',
       state.flyout === 'map' || state.mode === 'map' || !!(state.project.basemap && state.project.basemap.on)),
+    toolBtn('fly:extra', ICO.zones, 'Zone e vie di fuga', state.flyout === 'extra'),
     toolBtn('fly:struct', ICO.blocks, 'Libreria ostacoli', state.flyout === 'struct' || picking),
     toolBtn('fly:gen', ICO.wand, 'Genera il percorso', state.flyout === 'gen'),
     '<div class="ftSep"></div>',
@@ -914,6 +988,22 @@ export function flyoutHTML(state) {
           <p class="hint bad">Le immagini di Google si pagano a consumo e richiedono una chiave tua. Senza chiave resta attivo lo sfondo satellitare gratuito.</p>` : ''}
         <p class="hint">${e(prov.credit)}. Il resto dei comandi è nella scheda <b>Area</b>.</p>
         ` : '<p class="hint">Mette sotto il disegno la vista dall\'alto, in scala reale. Si posiziona incollando un link di Google Maps e poi si fissa.</p>'}
+      </div>
+    </div>`;
+  }
+
+  if (f === 'extra') {
+    const zs = state.project.zones || [], rs = state.project.runoffs || [];
+    return `<div class="flyBox wide">${head('Zone e vie di fuga')}
+      <div class="flyBody">
+        <div class="flyGroup"><h5>Zone funzionali</h5>
+          <div class="lib">${ZONE_KINDS.map((k) => `<button class="libb zoneb" data-act="zone.add:${k.key}">
+            <b><span class="zdot" style="background:${k.color}"></span>${e(k.name)}</b>
+            <i class="dim">${k.w} × ${k.h} m</i></button>`).join('')}</div>
+        </div>
+        <div class="flyRow">${btn('runoff.add', '+ Via di fuga', 'primary')}</div>
+        <p class="hint">Le zone si trascinano e possono uscire dall'area. Le vie di fuga sono pista <b>fuori gara</b>, in grigio: non entrano nello sviluppo né nei controlli. Il resto dei comandi è nella scheda <b>Area</b>.</p>
+        ${zs.length || rs.length ? `<p class="hint">Nel disegno: <b>${zs.length}</b> zone · <b>${rs.length}</b> vie di fuga.</p>` : ''}
       </div>
     </div>`;
   }

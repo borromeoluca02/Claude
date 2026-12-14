@@ -3,7 +3,8 @@
    sempre leggibili e non vengono specchiate dall'asse Y rivolto in alto. */
 
 import * as G from './geometry.js';
-import { edgePaths, centerPaths, frameAt, footprint, startGateGeometry, startRampGeometry, finishBandCells } from './track.js';
+import { edgePaths, centerPaths, frameAt, footprint, startGateGeometry, startRampGeometry, finishBandCells, bakeRunoff } from './track.js';
+import { zoneKind } from './model.js';
 import { tileLayer } from './basemap.js';
 
 const { leftOf, dirOf, add, mul, sub } = G;
@@ -64,9 +65,10 @@ function pathOf(S, pts, close = false) {
   return d + (close ? 'Z' : '');
 }
 
-function label(x, y, text, cls = '', angle = 0, extra = '') {
+function label(x, y, text, cls = '', angle = 0, extra = '', color = null) {
   const t = angle ? ` transform="rotate(${angle.toFixed(1)} ${x.toFixed(1)} ${y.toFixed(1)})"` : '';
-  return `<text class="lbl ${cls}" x="${x.toFixed(1)}" y="${y.toFixed(1)}"${t}${extra}>${esc(text)}</text>`;
+  const col = color ? ` style="fill:${esc(color)}"` : '';
+  return `<text class="lbl ${cls}" x="${x.toFixed(1)}" y="${y.toFixed(1)}"${t}${extra}${col}>${esc(text)}</text>`;
 }
 
 /** angolo schermo (gradi) di una direzione world, tenuto leggibile */
@@ -110,6 +112,8 @@ export function render(state) {
   out.push(basemapLayer(state));
   out.push(grid(state, S));
   out.push(area(state, S));
+  out.push(zones(state, S));
+  out.push(runoffs(state, S));
   out.push(corridor(state, S));
   out.push(startZone(state, S));
   out.push(structures(state, S));
@@ -206,6 +210,62 @@ function area(state, S) {
       s += `<circle class="vtx" data-pick="vertex" data-index="${i}" cx="${q.x.toFixed(1)}" cy="${q.y.toFixed(1)}" r="9"/>`;
       s += label(q.x + 12, q.y - 10, `V${i + 1} (${fmt(p.x, 1)}; ${fmt(p.y, 1)})`, 'vtxLbl');
     });
+  }
+  return s + '</g>';
+}
+
+/* zone funzionali: atleti, giudici, pubblico... possono uscire dall'area */
+function zones(state, S) {
+  const list = state.project.zones || [];
+  if (!list.length) return '';
+  const { selection, view } = state;
+  let s = '<g class="zones">';
+  for (const z of list) {
+    const k = zoneKind(z.kind);
+    const sel = selection && selection.kind === 'zone' && selection.id === z.id;
+    s += `<path class="zone${sel ? ' sel' : ''}" data-pick="zone" data-id="${z.id}" style="--zc:${k.color}"`
+      + ` d="${pathOf(S, z.points, true)}"/>`;
+    const c = S(G.polygonCentroid(z.points));
+    if (view.scale > 2.5) {
+      s += label(c.x, c.y + 4, z.name, 'zoneLbl', 0, ' text-anchor="middle"', k.color);
+      reserve(c.x, c.y + 4, z.name, 0);
+    }
+    if (sel) z.points.forEach((p, i) => {
+      const q = S(p);
+      s += `<circle class="zvtx" data-pick="zonevtx" data-id="${z.id}" data-index="${i}" cx="${q.x.toFixed(1)}" cy="${q.y.toFixed(1)}" r="7"/>`;
+    });
+  }
+  return s + '</g>';
+}
+
+/* vie di fuga: pezzi di pista fuori dal tracciato di gara */
+function runoffs(state, S) {
+  const list = state.project.runoffs || [];
+  if (!list.length) return '';
+  const { selection, view } = state;
+  let s = '<g class="runoffs">';
+  for (const r of list) {
+    const bk = bakeRunoff(r);
+    if (!bk.elements.length) continue;
+    const { left, right } = edgePaths(bk);
+    const sel = selection && selection.kind === 'runoff' && selection.id === r.id;
+    s += `<path class="runoff${sel ? ' sel' : ''}" data-pick="runoff" data-id="${r.id}"`
+      + ` d="${pathOf(S, [...left, ...right.slice().reverse()], true)}"/>`;
+    s += `<path class="runoffEdge" d="${pathOf(S, left)}"/>`;
+    s += `<path class="runoffEdge" d="${pathOf(S, right)}"/>`;
+    if (view.scale > 3) {
+      const f = frameAt(bk, bk.totalLength / 2);
+      const p = S(f.point);
+      const txt = `${r.name} · ${fmtM(bk.totalLength, 1)}`;
+      if (!isReserved(labelRect(p.x, p.y, txt, 0))) {
+        s += label(p.x, p.y + 4, txt, 'runoffLbl', 0, ' text-anchor="middle"');
+        reserve(p.x, p.y + 4, txt, 0);
+      }
+    }
+    if (sel) {
+      const q = S(bk.endPoint);
+      s += `<circle class="h roEnd" data-pick="runoffend" data-id="${r.id}" cx="${q.x.toFixed(1)}" cy="${q.y.toFixed(1)}" r="6"/>`;
+    }
   }
   return s + '</g>';
 }
