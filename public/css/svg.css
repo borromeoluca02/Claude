@@ -143,3 +143,16 @@ svg#canvas.hasMap text.lbl.totalSub { stroke: none; }
 /* maniglie della carreggiata, una per lato */
 .handles .h.width { fill: #fff; stroke: #0f9d58; stroke-width: 2.4; }
 .handles .h.width:hover { fill: #e8f6ee; }
+/* superficie sensibile del tratto: invisibile ma cliccabile */
+.laneHit { fill: rgba(0,0,0,0); stroke: none; pointer-events: all; cursor: pointer; }
+/* quote dei tratti scritte dentro la pista: alone chiaro per staccarle dal fondo */
+.elLbl.inLane { paint-order: stroke; stroke: rgba(255,255,255,.92); stroke-width: 3px; stroke-linejoin: round; }
+
+/* aggancio al tracciato */
+.cGuide { stroke: #1766d6; stroke-width: 2; stroke-dasharray: 6 4; opacity: .8; }
+.cDot { fill: #fff; stroke: #1766d6; stroke-width: 2.6; }
+.cBtn rect { fill: #1766d6; stroke: #fff; stroke-width: 2; filter: drop-shadow(0 2px 6px rgba(15,26,40,.35)); cursor: pointer; }
+.cBtn:hover rect { fill: #0f4fab; }
+.cBtnTxt { fill: #fff; font-size: 12.5px; font-weight: 700; pointer-events: none; }
+.rejoin { stroke: #1766d6; stroke-width: 2.6; stroke-dasharray: 5 4; }
+.rejoinLbl { fill: #1766d6; font-size: 10px; font-weight: 700; letter-spacing: .08em; }

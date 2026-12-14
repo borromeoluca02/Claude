@@ -6,7 +6,7 @@ import {
   DEFAULT_RULES, DEFAULT_START_GATE, DEFAULT_START_RAMP, libraryItem,
 } from './model.js';
 import { rulePreset, categoryInfo, ROLLER } from './regulation.js';
-import { analyze, validStationRanges, extendTo, bakeTrack, projectPoint, frameAt, edgePaths, closeToStartOptions } from './track.js';
+import { analyze, validStationRanges, extendTo, bakeTrack, projectPoint, frameAt, edgePaths, closeToStartOptions, connectToStationOptions } from './track.js';
 import { generateCandidates, autoPlaceStructures } from './generator.js';
 import { render, fitView, toScreen, fmtM, fmt } from './render.js';
 import { attachInteractions } from './interact.js';
@@ -821,6 +821,46 @@ const actions = {
     const next = state.project.track.elements[i + 1];
     if (next) { next.leftStart = next.rightStart = 1.5; syncWidths(next); }
     commit(); toast('Restringimento a 3 m applicato');
+  },
+  /* Aggancio al tracciato: la fine si ricongiunge alla progressiva più vicina
+     e il percorso diventa ripetibile. Subito dopo si passa allo strumento
+     dell'arrivo, perché la domanda successiva è sempre «dove finisce?». */
+  'track.connectHere': () => {
+    const baked = state.analysis.baked;
+    const c = state.analysis.stats.connect;
+    if (!c) return;
+    const t = state.project.track;
+    const width = t.defaultWidth || 5;
+    const opts = connectToStationOptions(baked, c.station, width);
+    const area = state.project.area.points;
+    const incrociBase = G.polylineSelfIntersections(baked.samples, 6).length;
+    /* Fra i raccordi possibili si sceglie quello che resta dentro l'area e non
+       si attorciglia sulla pista: il più corto in assoluto a volte fa un
+       cappio, che sul foglio è brutto e in gara non ha senso. */
+    const voto = (els) => {
+      const prova = JSON.parse(JSON.stringify(state.project));
+      prova.track.elements = [...prova.track.elements, ...els];
+      const bk = bakeTrack(prova);
+      const fuori = bk.samples.filter((q) => !G.insideWithMargin(q, area, 0)).length;
+      const incroci = Math.max(0, G.polylineSelfIntersections(bk.samples, 6).length - incrociBase);
+      const lung = els.reduce((s, e) => s + (e.type === 'arc' ? 0 : +e.length || 0), 0);
+      const giri = els.reduce((s, e) => s + (e.type === 'arc' ? +e.angle || 0 : 0), 0);
+      return fuori * 100 + incroci * 60 + giri * 0.25 + lung * 0.2;
+    };
+    let scelto = null, migliore = Infinity;
+    for (const o of opts.slice(0, 16)) {
+      const v = voto(o.elements);
+      if (v < migliore) { migliore = v; scelto = o; }
+    }
+    if (!scelto) { toast('Non riesco a costruire il raccordo: avvicinati di più alla pista', true); return; }
+    t.elements.push(...scelto.elements);
+    t.rejoinAt = G.round(c.station, 2);
+    t.laps = Math.max(2, t.laps || 1);
+    if (t.finishAt !== null && t.finishAt < t.rejoinAt) t.finishAt = null;
+    state.tool = 'finish';
+    commit();
+    paintPanel();
+    toast(`Giro chiuso rientrando a ${fmt(c.station, 1)} m. Ora clicca sulla pista per mettere l'arrivo.`);
   },
   'track.closeLoop': () => {
     const baked = state.analysis.baked;

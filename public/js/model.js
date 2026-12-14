@@ -144,6 +144,8 @@ export function createProject(opts = {}) {
       defaultWidth: width,
       closed: false,
       laps: 1,            // passaggi sul tracciato disegnato (massimo 2)
+      rejoinAt: null,     // progressiva dove la fine rientra sulla pista
+                          // (null = non rientra, 0 = rientra in partenza)
       finishAt: null,     // progressiva della linea di arrivo nell'ultimo passaggio
                           // (null = alla fine del tracciato disegnato)
       elements: opts.elements || defaultTrackElements(width),
@@ -341,7 +343,9 @@ function migrateLapsFinish(t) {
     finishAt = legacyExtra;
     laps = Math.min(2, laps + 1);
   }
-  return { laps, finishAt };
+  const ra = t.rejoinAt;
+  const rejoinAt = (ra === null || ra === undefined) ? null : Math.max(0, +ra || 0);
+  return { laps, finishAt, rejoinAt };
 }
 
 export const cloneProject = (p) => JSON.parse(JSON.stringify(p));

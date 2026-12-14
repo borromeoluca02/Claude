@@ -394,15 +394,26 @@ export function analyze(project) {
   const closeGap = G.dist(baked.endPoint, baked.startPoint);
   const closeTurn = Math.abs(G.wrapPi(baked.endHeading - baked.startHeading)) * G.RAD;
   const isClosed = baked.elements.length > 1 && closeGap <= 1.2 && closeTurn <= 8;
-  // passaggi sul tracciato: più di uno solo se l'anello è chiuso
-  const laps = isClosed ? G.clamp(Math.round(project.track.laps || 1), 1, 2) : 1;
+  /* rientro: la fine del tracciato può ricongiungersi non solo alla partenza
+     ma a un punto qualunque della pista. `rejoinAt` è la progressiva del
+     rientro; 0 vuol dire «rientra in partenza». */
+  const ra = project.track.rejoinAt;
+  const rejoinAt = (ra === null || ra === undefined) ? null
+    : G.clamp(+ra || 0, 0, Math.max(0, baked.totalLength - 0.5));
+  const joined = isClosed || (rejoinAt !== null && rejoinJoined(baked, rejoinAt));
+  // passaggi sul tracciato: più di uno solo se il giro si richiude
+  const laps = joined ? G.clamp(Math.round(project.track.laps || 1), 1, 2) : 1;
   // la linea di arrivo può stare su una progressiva qualsiasi dell'ultimo
   // passaggio; se non è stata posata, cade alla fine del tracciato
   const fa = project.track.finishAt;
   const finishAt = (fa === null || fa === undefined || !(fa > 0) || fa >= baked.totalLength - 1e-6)
     ? null : G.clamp(+fa, 0.5, baked.totalLength - 0.5);
   const finishStation = finishAt === null ? baked.totalLength : finishAt;
-  const raceLength = baked.totalLength * (laps - 1) + finishStation;
+  // con il rientro a metà pista il secondo passaggio parte da lì, non da zero
+  const start2 = rejoinAt === null ? 0 : rejoinAt;
+  const raceLength = laps > 1
+    ? baked.totalLength + (laps - 2) * (baked.totalLength - start2) + Math.max(0, finishStation - start2)
+    : finishStation;
 
   const status = {};  // id → { level:'ok'|'bad'|'warn', gap, reasons:[] }
 
@@ -464,9 +475,11 @@ export function analyze(project) {
 
   /* 1c. nei percorsi a più giri conta anche la distanza attraverso la giunzione */
   const realObs = obstacles.filter((o) => o.kind !== 'start');
-  if (isClosed && laps > 1 && realObs.length) {
-    const first = realObs[0], last = realObs[realObs.length - 1];
-    const wrap = (baked.totalLength - last.sEnd) + first.sStart;
+  if (joined && laps > 1 && realObs.length) {
+    const dopoRientro = realObs.filter((o) => o.sStart >= start2 - 1e-6);
+    const first = (dopoRientro.length ? dopoRientro : realObs)[0];
+    const last = realObs[realObs.length - 1];
+    const wrap = (baked.totalLength - last.sEnd) + (first.sStart - start2);
     if (wrap < rules.minGap - 1e-6) {
       setStatus(first.id, 'bad', `A cavallo della partenza restano ${n2(wrap)} m da "${last.label}": sotto il minimo di ${n2(rules.minGap)} m`);
       issues.push({ level: 'bad', target: first.id, text: `Fra ${last.label} e ${first.label}, passando dalla partenza, ci sono ${n2(wrap)} m (min ${n2(rules.minGap)} m)` });
@@ -555,6 +568,9 @@ export function analyze(project) {
   const stats = {
     totalLength: baked.totalLength,
     isClosed, closeGap, closeTurn, laps, finishAt, raceLength, finishStation,
+    rejoinAt, joined,
+    // suggerimento di aggancio: la fine è vicina a un punto della pista?
+    connect: joined ? null : connectTarget(baked),
     straightLength: baked.elements.filter((e) => e.type === 'straight').reduce((a, e) => a + e.length, 0),
     curveLength: curves.reduce((a, e) => a + e.length, 0),
     curveCount: curves.length,
@@ -616,6 +632,15 @@ export function analyze(project) {
  * sulla progressiva dove finisce la gara, quindi va cercato l'ostacolo che
  * precede quel punto.
  */
+/** il tracciato si ricongiunge davvero alla progressiva indicata? */
+export function rejoinJoined(baked, station) {
+  if (!baked.elements.length) return false;
+  const f = frameAt(baked, station);
+  const d = G.dist(baked.endPoint, f.point);
+  const turn = Math.abs(G.wrapPi(baked.endHeading - f.heading)) * G.RAD;
+  return d <= 1.2 && turn <= 8;
+}
+
 export function finishClearance(baked, obstacles, stats) {
   const obs = obstacles.filter((o) => o.kind !== 'start');
   if (!obs.length) return null;
@@ -984,6 +1009,47 @@ export function closeToStartOptions(baked, width, radii = [3, 4, 5, 6, 8, 10], r
       }
       return { ...s, length: s.length + runout, elements };
     })
+    .filter((s) => s.elements.length);
+}
+
+/**
+ * Punto della pista a cui conviene ricongiungersi: fra tutte le progressive
+ * (esclusa la coda appena disegnata, altrimenti si aggancerebbe a sé stessa)
+ * trova quella più vicina alla fine del tracciato.
+ */
+export function connectTarget(baked, opts = {}) {
+  if (baked.elements.length < 2) return null;
+  const maxDist = opts.maxDist ?? 14;
+  const skipTail = opts.skipTail ?? Math.min(12, baked.totalLength * 0.25);
+  const end = baked.endPoint;
+  let best = null;
+  for (const q of baked.samples) {
+    if (q.s > baked.totalLength - skipTail) break;
+    const d = G.dist(end, q);
+    if (!best || d < best.dist) best = { station: q.s, dist: d, point: { x: q.x, y: q.y }, heading: q.heading };
+  }
+  if (!best || best.dist > maxDist) return null;
+  // allineamento: quanto manca a essere già agganciati
+  best.turn = Math.abs(G.wrapPi(baked.endHeading - best.heading)) * G.RAD;
+  best.joined = best.dist <= 1.2 && best.turn <= 8;
+  return best;
+}
+
+/**
+ * Elementi che portano la fine del tracciato su una progressiva qualunque
+ * della pista, con la stessa direzione: è il «connetti» che chiude il giro
+ * anche quando il rientro non avviene in partenza.
+ */
+export function connectToStationOptions(baked, station, width, radii = [2, 2.5, 3, 4, 5, 6, 8, 10]) {
+  const f = frameAt(baked, G.clamp(station, 0, baked.totalLength));
+  const axisRadii = radii.map((r) => Math.max(width / 2 + 0.25, r + width / 2));
+  const from = { x: baked.endPoint.x, y: baked.endPoint.y, heading: baked.endHeading };
+  const to = { x: f.point.x, y: f.point.y, heading: f.heading };
+  const sols = [];
+  for (const r of axisRadii) for (const s of dubinsPaths(from, to, r)) sols.push(s);
+  return sols
+    .sort((a, b) => a.length - b.length)
+    .map((s) => ({ ...s, elements: dubinsElements(s, width) }))
     .filter((s) => s.elements.length);
 }
 

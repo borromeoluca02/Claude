@@ -3,7 +3,7 @@
    sempre leggibili e non vengono specchiate dall'asse Y rivolto in alto. */
 
 import * as G from './geometry.js';
-import { edgePaths, frameAt, footprint, startGateGeometry, startRampGeometry, finishBandCells } from './track.js';
+import { edgePaths, centerPaths, frameAt, footprint, startGateGeometry, startRampGeometry, finishBandCells } from './track.js';
 import { tileLayer } from './basemap.js';
 
 const { leftOf, dirOf, add, mul, sub } = G;
@@ -117,6 +117,7 @@ export function render(state) {
   if (showLabels && !quota) out.push(trackLabels(state, S, detail));
   if (quota) out.push(quotaLabels(state, S));
   if (!quota) out.push(handles(state, S));
+  out.push(connectHint(state, S));
   out.push(measureOverlay(state, S));
   out.push(scaleBar(state));
   return out.join('');
@@ -218,6 +219,14 @@ function corridor(state, S) {
   const band = [...left, ...right.slice().reverse()];
   let s = '<g class="corridor">';
   s += `<path class="lane${state.project.basemap && state.project.basemap.on ? ' seeThrough' : ''}" data-pick="lane" d="${pathOf(S, band, true)}"/>`;
+  // ogni tratto ha la sua superficie sensibile: si seleziona cliccando dentro,
+  // non solo sul bordo
+  baked.elements.forEach((el, ei) => {
+    const l = left.filter((p) => p.ei === ei);
+    const rg = right.filter((p) => p.ei === ei);
+    if (l.length < 2) return;
+    s += `<path class="laneHit" data-pick="element" data-id="${el.id}" d="${pathOf(S, [...l, ...rg.slice().reverse()], true)}"/>`;
+  });
 
   // tratti fuori area evidenziati
   for (const run of analysis.outside || []) {
@@ -250,10 +259,22 @@ function corridor(state, S) {
     }
   });
 
-  // asse: in modalità quota non si disegna
-  if (state.mode !== 'quota') s += `<path class="axis" d="${pathOf(S, baked.samples)}"/>`;
+  // mezzeria della carreggiata: con i lati diversi non coincide con l'asse di
+  // costruzione, e la linea tratteggiata deve seguire il centro vero
+  if (state.mode !== 'quota') s += `<path class="axis" d="${pathOf(S, centerPaths(baked))}"/>`;
   // linea d'arrivo, posata dove finisce la gara
   if (baked.elements.length) s += finishBand(state, S);
+  // rientro già fatto: si segna il punto in cui il giro si richiude
+  const sts = analysis.stats;
+  if (sts.joined && sts.rejoinAt !== null && sts.rejoinAt > 0.5 && view.scale > 3) {
+    const f = frameAt(baked, sts.rejoinAt);
+    const n = leftOf(f.heading);
+    const a = S(add(f.point, mul(n, f.width / 2)));
+    const b = S(sub(f.point, mul(n, f.width / 2)));
+    s += `<line class="rejoin" x1="${a.x.toFixed(1)}" y1="${a.y.toFixed(1)}" x2="${b.x.toFixed(1)}" y2="${b.y.toFixed(1)}"/>`;
+    const p = S(add(f.point, mul(n, -(f.width / 2 + 1.4))));
+    s += label(p.x, p.y, 'RIENTRO', 'rejoinLbl', screenAngle(f.heading), ' text-anchor="middle"');
+  }
   return s + '</g>';
 }
 
@@ -306,6 +327,31 @@ function quotaLabels(state, S) {
     s += label(p.x, p.y, `R ${fmt(el.radius, 2)}`, `elLbl ${lvl}`, screenAngle(f.heading), ' text-anchor="middle"');
   }
   return s + '</g>';
+}
+
+/**
+ * Pulsante «Connetti»: compare quando la fine del tracciato passa vicino a un
+ * punto della pista. Un clic costruisce il raccordo e chiude il giro, anche
+ * se il rientro non è in partenza.
+ */
+function connectHint(state, S) {
+  const { analysis, view, mode } = state;
+  if (mode === 'quota' || mode === 'area' || mode === 'map') return '';
+  const c = analysis.stats.connect;
+  if (!c || view.scale < 2) return '';
+  const baked = analysis.baked;
+  const a = S(baked.endPoint), b = S(c.point);
+  let s = '<g class="connectHint">';
+  s += `<line class="cGuide" x1="${a.x.toFixed(1)}" y1="${a.y.toFixed(1)}" x2="${b.x.toFixed(1)}" y2="${b.y.toFixed(1)}"/>`;
+  s += `<circle class="cDot" cx="${b.x.toFixed(1)}" cy="${b.y.toFixed(1)}" r="5"/>`;
+  // il pulsante sta a metà strada, spostato in alto per non coprire la pista
+  const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2 - 26;
+  const w = 108, h = 28;
+  s += `<g class="cBtn" data-act="track.connectHere" data-pick="ui" role="button" tabindex="0">`;
+  s += `<rect x="${(mx - w / 2).toFixed(1)}" y="${(my - h / 2).toFixed(1)}" width="${w}" height="${h}" rx="14"/>`;
+  s += label(mx, my + 4, `Connetti · ${fmtM(c.dist, 1)}`, 'cBtnTxt', 0, ' text-anchor="middle"');
+  s += '</g></g>';
+  return s;
 }
 
 /* lettura delle misure in modalità quota */
@@ -600,18 +646,32 @@ function trackLabels(state, S, detail) {
     let prevWidth = null;
     baked.elements.forEach((el, i) => {
       const lvl = (analysis.status[el.id] && analysis.status[el.id].level) || 'ok';
-      // etichetta dell'elemento solo se c'è spazio e se non finisce sul riquadro
-      if (el.length * k > 58) {
+      /* Quota del tratto: sempre orizzontale e dentro alla pista, così si
+         legge senza girare la testa e si capisce subito a quale pezzo
+         appartiene. Se la scritta per intero non ci sta si accorcia, e se non
+         ci sta nemmeno in breve si rinuncia. */
+      if (el.length * k > 40) {
         const f = frameAt(baked, (el.startStation + el.endStation) / 2);
-        const nn = leftOf(f.heading);
-        const p = S(add(f.point, mul(nn, f.width / 2 + 1.5)));
-        const txt = el.type === 'arc'
-          ? `curva R${fmt(el.radius, 1)} · ${fmt(el.angle, 0)}° · ${fmtM(el.length, 2)}`
-          : `rettilineo ${fmtM(el.length, 2)}`;
-        const ang = screenAngle(f.heading);
-        if (!inBox(p, txt, ang)) {
-          s += label(p.x, p.y, txt, `elLbl ${lvl}`, screenAngle(f.heading), ' text-anchor="middle"');
-          reserve(p.x, p.y, txt, ang);
+        const p = S(f.point);
+        const varianti = el.type === 'arc'
+          ? [`curva R${fmt(el.radius, 1)} · ${fmt(el.angle, 0)}° · ${fmtM(el.length, 2)}`,
+             `R${fmt(el.radius, 1)} · ${fmtM(el.length, 2)}`,
+             `R${fmt(el.radius, 1)}`]
+          : [`rettilineo ${fmtM(el.length, 2)}`, fmtM(el.length, 2), fmt(el.length, 0)];
+        // spazio disponibile in orizzontale e in verticale dentro al tratto
+        const dir = el.type === 'arc'
+          ? Math.atan2(el.endPoint.y - el.startPoint.y, el.endPoint.x - el.startPoint.x)
+          : el.startHeading;
+        const corda = el.type === 'arc' ? G.dist(el.startPoint, el.endPoint) : el.length;
+        const cs = Math.abs(Math.cos(dir)), sn = Math.abs(Math.sin(dir));
+        const halfX = ((corda / 2) * cs + (f.width / 2) * sn) * k;
+        const halfY = ((corda / 2) * sn + (f.width / 2) * cs) * k;
+        if (halfY > 8.5) {
+          const txt = varianti.find((t) => t.length * 3.3 + 6 <= halfX);
+          if (txt && !inBox(p, txt, 0)) {
+            s += label(p.x, p.y + 4, txt, `elLbl inLane ${lvl}`, 0, ' text-anchor="middle"');
+            reserve(p.x, p.y + 4, txt, 0);
+          }
         }
       }
       // quota di larghezza solo dove la corsia cambia (e all'inizio)

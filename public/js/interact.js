@@ -36,6 +36,10 @@ export function attachInteractions(svg, api) {
   }
 
   svg.addEventListener('pointerdown', (e) => {
+    // comandi disegnati dentro al foglio (es. «Connetti»): se qui si prendesse
+    // il puntatore, il clic verrebbe recapitato all'svg e il pulsante non
+    // scatterebbe mai
+    if (e.target.closest && e.target.closest('[data-act]')) return;
     svg.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId, toLocal(e));
     moved = false;
