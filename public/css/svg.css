@@ -171,3 +171,8 @@ svg#canvas.hasMap text.lbl.totalSub { stroke: none; }
 .runoffEdge { fill: none; stroke: #7a8696; stroke-width: 2; stroke-dasharray: 8 5; stroke-linecap: round; }
 .runoffLbl { fill: #5b6b7c; font-size: 11px; font-weight: 600; }
 .handles .h.roEnd, .h.roEnd { fill: #fff; stroke: #7a8696; stroke-width: 2.4; }
+
+/* vista 3D */
+svg#canvas.is3d { background: linear-gradient(180deg, #f4f7fb 0%, #e7edf4 62%, #dfe6ef 100%); }
+.scene3d path { stroke-linejoin: round; stroke-linecap: round; }
+.scene3d text.l3 { paint-order: stroke; stroke: rgba(255,255,255,.85); stroke-width: 2.6px; stroke-linejoin: round; pointer-events: none; }

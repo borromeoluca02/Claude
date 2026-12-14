@@ -16,6 +16,7 @@ import { homeHTML, AREA_PRESETS } from './home.js';
 import * as store from './store.js';
 import { parsePlace, worldToLatLon, latLonToWorld, formatLatLon, mapsLink, provider, noteTileError } from './basemap.js';
 import { buildPlateSet } from './plate.js';
+import { render3d, makeCam, fitCam } from './view3d.js';
 
 const $ = (s) => document.querySelector(s);
 const canvas = $('#canvas');
@@ -51,6 +52,8 @@ const state = {
   candidateIndex: -1,
   ghost: null,
   measure: null,      // lettura delle misure in modalità quota: {at, from}
+  view3d: false,      // vista tridimensionale di sola lettura
+  cam3d: null,        // telecamera della vista 3D
   mapsKey: '',        // chiave Static Maps, solo su questo browser
   placeText: '',      // indirizzo/link incollato per posizionare lo sfondo
   mapDrag: 'move',    // nella modalità sfondo: 'move' | 'rotate'
@@ -100,6 +103,13 @@ function paint() {
     // sopra la foto aerea le scritte prendono un alone chiaro, altrimenti
     // su un prato scuro non si leggono
     canvas.classList.toggle('hasMap', !!(state.project && state.project.basemap && state.project.basemap.on));
+    canvas.classList.toggle('is3d', !!state.view3d);
+    document.body.classList.toggle('is3d', !!state.view3d);
+    if (state.view3d) {
+      if (!state.cam3d) state.cam3d = fitCam(state.project, state.W, state.H, makeCam());
+      canvas.innerHTML = render3d(state);
+      return;
+    }
     canvas.innerHTML = render(state);
     watchTiles();
   });
@@ -696,6 +706,38 @@ const actions = {
     window.open(mapsLink(c.lat, c.lon, 19), '_blank', 'noopener');
   },
   'map.clearKey': () => { state.mapsKey = ''; store.setMapsKey(''); paintPanel(); paintTools(); paint(); },
+
+  /* --- vista tridimensionale --- */
+  'view3d.toggle': () => {
+    state.view3d = !state.view3d;
+    if (state.view3d) {
+      state.cam3d = fitCam(state.project, state.W, state.H, state.cam3d || makeCam());
+      state.tool = null; state.mode = 'select'; state.flyout = null; state.measure = null;
+      toast('Vista 3D: trascina per girare attorno, rotella per avvicinarti');
+    }
+    paintPanel(); paint();
+  },
+  'view3d.preset': (k) => {
+    const c = state.cam3d || makeCam();
+    if (k === 'alto') state.cam3d = { ...c, pitch: 88, yaw: 0 };
+    else if (k === 'fronte') state.cam3d = { ...c, pitch: 12, yaw: -90 };
+    else state.cam3d = { ...c, pitch: 34, yaw: -32 };
+    paint();
+  },
+  'view3d.fit': () => { state.cam3d = fitCam(state.project, state.W, state.H, state.cam3d || makeCam()); paint(); },
+  'view3d.zscale': () => {
+    const c = state.cam3d || makeCam();
+    const next = { 1: 2.5, 2.5: 4, 4: 1 }[c.zScale] || 2.5;
+    state.cam3d = { ...c, zScale: next };
+    paint(); paintTools();
+    toast(next === 1 ? 'Altezze reali' : `Altezze esagerate ${String(next).replace('.', ',')}×, per leggere il rilievo`);
+  },
+  'view3d.labels': () => { state.cam3d = { ...(state.cam3d || makeCam()), labels: !(state.cam3d || makeCam()).labels }; paint(); paintTools(); },
+  'view3d.spin': (dir) => {
+    const c = state.cam3d || makeCam();
+    state.cam3d = { ...c, yaw: c.yaw + (dir === 'sx' ? -22 : 22) };
+    paint();
+  },
 
   /* --- zone funzionali e vie di fuga --- */
   'zone.add': (kind) => {
@@ -1621,6 +1663,34 @@ const api = {
     if (info && info.level === 'bad') toast(info.reasons[0] || 'Tratto fuori regola', true);
   },
   previewTo,
+  /* vista 3D: si gira attorno alla scena o la si sposta */
+  orbit3d(drag, dx, dy) {
+    const c = drag.cam;
+    if (drag.pan) {
+      // spostamento sul piano del campo, tenendo conto di come è girata
+      const ry = c.yaw * Math.PI / 180;
+      const k = c.zoom || 10;
+      const ex = -dx / k, ey = dy / Math.max(2, k * Math.sin(Math.max(0.2, c.pitch * Math.PI / 180)));
+      state.cam3d = {
+        ...c,
+        cx: c.cx + ex * Math.cos(ry) + ey * Math.sin(ry),
+        cy: c.cy - ex * Math.sin(ry) + ey * Math.cos(ry),
+      };
+    } else {
+      state.cam3d = {
+        ...c,
+        yaw: c.yaw - dx * 0.35,
+        pitch: G.clamp(c.pitch + dy * 0.28, 4, 89),
+      };
+    }
+    paint();
+  },
+  zoom3d(f) {
+    const c = state.cam3d || makeCam();
+    state.cam3d = { ...c, zoom: G.clamp(c.zoom * f, 1, 90) };
+    paint();
+  },
+
   /* trascinamento di zone e vie di fuga */
   dragExtra(drag, wp) {
     const snap = (v) => (state.snap ? Math.round(v * 4) / 4 : G.round(v, 2));

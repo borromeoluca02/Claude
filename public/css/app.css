@@ -370,7 +370,9 @@ body.onHome .top .tbtn[data-act="loc.save"],
 body.onHome .top .tbtn[data-act="undo"],
 body.onHome .top .tbtn[data-act="redo"],
 body.onHome .top .tbtn[data-act="clear.open:all"],
-body.onHome .top .tbtn[data-act="go.home"]{display:none}
+body.onHome .top .tbtn[data-act="go.home"],
+body.onHome .top .tbtn[data-act="view3d.toggle"]{display:none}
+body.is3d .top .tbtn[data-act="view3d.toggle"]{background:var(--accent);border-color:var(--accent)}
 
 .wrail{
   flex:0 0 252px;background:var(--panel);border-right:1px solid var(--line);

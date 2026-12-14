@@ -901,6 +901,10 @@ const ICO = {
   globe: `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><ellipse cx="12" cy="12" rx="3.4" ry="8"/><path d="M4.4 9.2h15.2M4.4 14.8h15.2"/></svg>`,
   blocks: `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="13" width="7" height="6.5" rx="1"/><rect x="13.5" y="13" width="7" height="6.5" rx="1"/><rect x="8.5" y="4.5" width="7" height="6.5" rx="1"/></svg>`,
   wand: `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19 16 8"/><path d="m14.5 4.5 1.2 2.6 2.8 1-2.8 1-1.2 2.6-1.1-2.6-2.9-1 2.9-1z"/><path d="M19 14.5l.7 1.5 1.6.6-1.6.6-.7 1.5-.7-1.5-1.6-.6 1.6-.6z"/></svg>`,
+  height: `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.5v17"/><path d="M8.5 7 12 3.5 15.5 7M8.5 17 12 20.5 15.5 17"/><path d="M3.5 20.5h17"/></svg>`,
+  cube: `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3.2 20.2 8v8L12 20.8 3.8 16V8z"/><path d="M3.8 8 12 12.6 20.2 8M12 12.6v8.2"/></svg>`,
+  spinL: `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v4h-4"/></svg>`,
+  spinR: `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 12a8 8 0 1 0 2.6-5.9"/><path d="M4 4v4h4"/></svg>`,
   zones: `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="8" height="6" rx="1.2"/><rect x="13" y="4.5" width="8" height="6" rx="1.2" stroke-dasharray="3 2"/><rect x="3" y="13.5" width="18" height="6" rx="1.2" stroke-dasharray="3 2"/></svg>`,
   nodes: `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 17.5c0-6 4.5-11 12-11"/><circle cx="6" cy="17.5" r="2.3"/><circle cx="18" cy="6.5" r="2.3"/></svg>`,
   trash: `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 6.5h15"/><path d="M9 6.5V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v1.5"/><path d="M6.5 6.5 7.4 19a1 1 0 0 0 1 .9h7.2a1 1 0 0 0 1-.9l.9-12.5"/><path d="M10 10v6M14 10v6"/></svg>`,
@@ -912,6 +916,22 @@ const toolBtn = (act, icon, label, on = false, cls = '') =>
 export function toolbarHTML(state) {
   const t = state.tool || '';
   const picking = t.startsWith('add:');
+  if (state.view3d) {
+    const cam = state.cam3d || {};
+    return [
+      toolBtn('view3d.toggle', ICO.pencil, 'Torna al disegno', false),
+      '<div class="ftSep"></div>',
+      toolBtn('view3d.spin:sx', ICO.spinL, 'Gira a sinistra'),
+      toolBtn('view3d.spin:dx', ICO.spinR, 'Gira a destra'),
+      toolBtn('view3d.preset:alto', ICO.grid, 'Vista dall\'alto'),
+      toolBtn('view3d.preset:fronte', ICO.straight, 'Vista di fronte'),
+      toolBtn('view3d.preset:iso', ICO.cube, 'Vista a tre quarti'),
+      '<div class="ftSep"></div>',
+      toolBtn('view3d.fit', ICO.fit, 'Inquadra tutto'),
+      toolBtn('view3d.zscale', ICO.height, `Altezze ${(cam.zScale || 1) === 1 ? 'reali' : 'esagerate ' + String(cam.zScale).replace('.', ',') + '×'}`, (cam.zScale || 1) !== 1),
+      toolBtn('view3d.labels', ICO.labels, 'Mostra o nascondi i nomi', cam.labels !== false),
+    ].join('');
+  }
   return [
     toolBtn('view.zoomIn', ICO.plus, 'Ingrandisci'),
     toolBtn('view.zoomOut', ICO.minus, 'Riduci'),
@@ -932,6 +952,7 @@ export function toolbarHTML(state) {
     toolBtn('fly:extra', ICO.zones, 'Zone e vie di fuga', state.flyout === 'extra'),
     toolBtn('fly:struct', ICO.blocks, 'Libreria ostacoli', state.flyout === 'struct' || picking),
     toolBtn('fly:gen', ICO.wand, 'Genera il percorso', state.flyout === 'gen'),
+    toolBtn('view3d.toggle', ICO.cube, 'Vista 3D del percorso'),
     '<div class="ftSep"></div>',
     toolBtn('clear.open:all', ICO.trash, 'Svuota il disegno', false, 'danger'),
   ].join('');

@@ -56,6 +56,12 @@ export function attachInteractions(svg, api) {
       return;
     }
 
+    // nella vista 3D si gira soltanto attorno alla scena
+    if (st.view3d) {
+      drag = { kind: 'orbit', from: toLocal(e), cam: { ...st.cam3d }, pan: e.shiftKey || e.button === 1 };
+      return;
+    }
+
     const hit = pickOf(e);
     const wp = world(e);
 
@@ -202,6 +208,11 @@ export function attachInteractions(svg, api) {
     moved = true;
     const wp = world(e);
 
+    if (drag.kind === 'orbit') {
+      const p = toLocal(e);
+      api.orbit3d(drag, p.x - drag.from.x, p.y - drag.from.y);
+      return;
+    }
     if (drag.kind === 'pan') {
       const p = toLocal(e);
       st.view.cx = drag.cx - (p.x - drag.from.x) / st.view.scale;
@@ -327,6 +338,7 @@ export function attachInteractions(svg, api) {
   svg.addEventListener('wheel', (e) => {
     e.preventDefault();
     const st = api.state();
+    if (st.view3d) { api.zoom3d(Math.exp(-e.deltaY * (e.deltaMode === 1 ? 0.05 : 0.0015))); return; }
     const { W, H } = dims();
     const local = toLocal(e);
     const before = toWorld(st.view, W, H, local);
