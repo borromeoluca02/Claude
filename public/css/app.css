@@ -305,8 +305,17 @@ code{background:#eef2f7;border-radius:4px;padding:1px 4px;font-size:12px}
   .tabs{overflow-x:auto;flex-wrap:nowrap;white-space:nowrap;scrollbar-width:none}
   .tabs::-webkit-scrollbar{display:none}
   .statusbar{bottom:48px;font-size:12px}
-  .floatTools{top:8px;left:8px}
-  .ft{width:42px;height:42px}
+  /* su telefono la cassetta degli attrezzi sta su due colonne, altrimenti
+     arriverebbe a coprire tutto il lato dello schermo */
+  .floatTools{
+    top:8px;left:8px;display:grid;grid-template-columns:repeat(2,44px);gap:2px;
+    width:auto;max-height:calc(100% - 150px)
+  }
+  .ft{width:44px;height:44px}
+  .ftSep{grid-column:1/-1;margin:2px 4px}
+  .statusbar{left:116px;right:8px;bottom:8px}
+  .hintBar{left:116px;right:8px}
+  .flyout{left:116px;max-width:calc(100% - 126px)}
   .flds{grid-template-columns:1fr 1fr}
   .cand{flex-direction:row}
   .candThumb{flex:0 0 108px}

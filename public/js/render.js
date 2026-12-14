@@ -84,11 +84,13 @@ function screenAngle(headingRad) {
    si sovrappongono. Si azzera a ogni disegno. */
 let reserved = [];
 /** ingombro approssimato di un'etichetta centrata in (x,y) e ruotata di `ang` */
-function labelRect(x, y, text, ang = 0, chw = 6.3, lh = 14) {
+function labelRect(x, y, text, ang = 0, chw = 6.8, lh = 15) {
   const w = Math.max(18, String(text).length * chw);
-  const a = ((ang % 180) + 180) % 180;
-  const vertical = a > 45 && a < 135;      // testo quasi verticale: ingombro ruotato
-  const W = vertical ? lh : w, H = vertical ? w : lh;
+  // ingombro reale del testo ruotato: in diagonale occupa più spazio di
+  // quanto farebbe pensare la sola larghezza
+  const a = ang * Math.PI / 180;
+  const ca = Math.abs(Math.cos(a)), sa = Math.abs(Math.sin(a));
+  const W = w * ca + lh * sa, H = w * sa + lh * ca;
   return { x: x - W / 2 - 2, y: y - H / 2 - 2, w: W + 4, h: H + 4 };
 }
 const overlap = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
@@ -192,7 +194,9 @@ function area(state, S) {
       const c = G.polygonCentroid(pts);
       const outward = G.dot(sub(m, c), nrm) > 0 ? 1 : -1;
       const p = S(add(m, mul(nrm, outward * 1.1)));
-      s += label(p.x, p.y, fmtM(G.dist(a, b), 2), 'areaDim', screenAngle(Math.atan2(dir.y, dir.x)), ' text-anchor="middle"');
+      const adTxt = fmtM(G.dist(a, b), 2), adAng = screenAngle(Math.atan2(dir.y, dir.x));
+      s += label(p.x, p.y, adTxt, 'areaDim', adAng, ' text-anchor="middle"');
+      reserve(p.x, p.y, adTxt, adAng);
     }
   }
   if (mode === 'area') {
@@ -490,23 +494,45 @@ function structureText(state, S, st, fp, info) {
     const p2 = S(sub(c, mul(lineAxis, sep)));
     const small = st.name.length * 6.6 > avail;
     const nameTxt = fitText(st.name, avail);
-    s += label(p1.x, p1.y + 4, nameTxt, 'stName' + (small ? ' small' : ''), ang, ' text-anchor="middle"');
-    s += label(p2.x, p2.y + 4, `h ${fmtM(st.height, 2)}`, 'stH', ang, ' text-anchor="middle"');
-    reserve(p1.x, p1.y + 4, nameTxt, ang);
+    // se il nome cadrebbe su una scritta già disegnata si scambia con l'altezza
+    const r1 = labelRect(p1.x, p1.y + 4, nameTxt, ang);
+    const scambia = isReserved(r1) && !isReserved(labelRect(p2.x, p2.y + 4, nameTxt, ang));
+    const pn = scambia ? p2 : p1, ph = scambia ? p1 : p2;
+    s += label(pn.x, pn.y + 4, nameTxt, 'stName' + (small ? ' small' : ''), ang, ' text-anchor="middle"');
+    reserve(pn.x, pn.y + 4, nameTxt, ang);
+    // l'altezza è informazione secondaria: si disegna solo se trova posto
+    const hTxt = `h ${fmtM(st.height, 2)}`;
+    if (!isReserved(labelRect(ph.x, ph.y + 4, hTxt, ang))) {
+      s += label(ph.x, ph.y + 4, hTxt, 'stH', ang, ' text-anchor="middle"');
+      reserve(ph.x, ph.y + 4, hTxt, ang);
+    }
   } else if (avail > 30 || (quota && avail > 24)) {
     const c0 = S(c);
-    s += label(c0.x, c0.y + 3, fitText(st.name, avail), 'stName small', ang, ' text-anchor="middle"');
+    const short = fitText(st.name, avail);
+    s += label(c0.x, c0.y + 3, short, 'stName small', ang, ' text-anchor="middle"');
+    reserve(c0.x, c0.y + 3, short, ang);
   }
 
   // quote sui lati: lunghezza lungo il percorso, larghezza in trasversale
   if (k > 8 && !quota) {
     // con spazio a sufficienza si scrive anche a quale misura si riferisce
-    const pL = S(sub(c, mul(n, st.width / 2 + 0.55)));
+    // lo scostamento minimo è in pixel: su una struttura corta mezzo metro
+    // non basterebbe a staccare la quota dal nome
+    const off = Math.max(0.55, 17 / k);
+    const pL = S(sub(c, mul(n, st.width / 2 + off)));
     const lungTxt = (st.length * k > 96 ? 'lung. ' : '') + fmtM(st.length, 2);
-    s += label(pL.x, pL.y, lungTxt, 'stDim', screenAngle(h), ' text-anchor="middle"');
-    const pW = S(sub(c, mul(d, st.length / 2 + 0.55)));
+    const aL = screenAngle(h);
+    if (!isReserved(labelRect(pL.x, pL.y, lungTxt, aL))) {
+      s += label(pL.x, pL.y, lungTxt, 'stDim', aL, ' text-anchor="middle"');
+      reserve(pL.x, pL.y, lungTxt, aL);
+    }
+    const pW = S(sub(c, mul(d, st.length / 2 + off)));
     const largTxt = (st.width * k > 96 ? 'larg. ' : '') + fmtM(st.width, 2);
-    s += label(pW.x, pW.y, largTxt, 'stDim', screenAngle(h + Math.PI / 2), ' text-anchor="middle"');
+    const aW = screenAngle(h + Math.PI / 2);
+    if (!isReserved(labelRect(pW.x, pW.y, largTxt, aW))) {
+      s += label(pW.x, pW.y, largTxt, 'stDim', aW, ' text-anchor="middle"');
+      reserve(pW.x, pW.y, largTxt, aW);
+    }
   }
 
   // distanza dall'ostacolo precedente
@@ -530,17 +556,39 @@ function trackLabels(state, S, detail) {
 
   /* riquadro dello sviluppo: si calcola prima per sapere dove cade, ma si
      disegna per ultimo così nessuna quota ci finisce sopra */
-  const mid = frameAt(baked, baked.totalLength / 2);
-  const n = leftOf(mid.heading);
-  let cx = 0, cy = 0;
-  for (const q of baked.samples) { cx += q.x; cy += q.y; }
-  cx /= baked.samples.length; cy /= baked.samples.length;
-  const toward = G.dot(sub({ x: cx, y: cy }, mid.point), n) >= 0 ? 1 : -1;
-  const pm = S(add(mid.point, mul(n, toward * (mid.width / 2 + 2.6))));
   const mainTxt = raceSummary(sts);
   const subTxt = `corsia ${fmtM(sts.minWidth, 2)}–${fmtM(sts.maxWidth, 2)}${sts.isClosed ? ' · anello chiuso' : ''}`;
   const bw = Math.max(152, mainTxt.length * 7.3 + 26, subTxt.length * 5.8 + 26);
-  const boxRect = { x: pm.x - bw / 2 - 6, y: pm.y - 22, w: bw + 12, h: 44 };
+
+  /* Il riquadro dello sviluppo va messo dove non copre nient'altro: si
+     provano più posizioni lungo il percorso, da una parte e dall'altra, più
+     il centro dell'area, e si tiene quella che si sovrappone di meno alle
+     scritte già disegnate (nomi delle strutture, distanze, partenza). */
+  const rectAt = (p) => ({ x: p.x - bw / 2 - 6, y: p.y - 22, w: bw + 12, h: 44 });
+  const inside = (q) => q.x > 10 && q.y > 10 && q.x + q.w < state.W - 10 && q.y + q.h < state.H - 46;
+  let centro = { x: 0, y: 0 };
+  for (const q of baked.samples) { centro.x += q.x; centro.y += q.y; }
+  centro.x /= baked.samples.length; centro.y /= baked.samples.length;
+  const prove = [];
+  for (const dist of [2.8, 6, 10]) {
+    for (const frac of [0.5, 0.3, 0.7, 0.15, 0.85, 0.42, 0.58]) {
+      const f = frameAt(baked, baked.totalLength * frac);
+      const nn = leftOf(f.heading);
+      const verso = G.dot(sub(centro, f.point), nn) >= 0 ? 1 : -1;
+      prove.push(S(add(f.point, mul(nn, verso * (f.width / 2 + dist)))));
+      prove.push(S(add(f.point, mul(nn, -verso * (f.width / 2 + dist)))));
+    }
+  }
+  if (project.area.points.length >= 3) prove.push(S(G.polygonCentroid(project.area.points)));
+  let pm = prove[0], best = Infinity;
+  prove.forEach((p, i) => {
+    const q = rectAt(p);
+    let score = inside(q) ? 0 : 1000;
+    for (const b of reserved) if (overlap(q, b)) score += 60;
+    score += i;                               // a parità, vince la posizione più naturale
+    if (score < best) { best = score; pm = p; }
+  });
+  const boxRect = rectAt(pm);
   // una quota si disegna solo se il suo ingombro non tocca il riquadro
   // dello sviluppo né le etichette già riservate (partenza, arrivo…)
   const inBox = (p, text = '', ang = 0) => {

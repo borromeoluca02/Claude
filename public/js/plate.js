@@ -43,7 +43,7 @@ function layout(sheet, orientation) {
 }
 
 /** scala più ricca che fa stare il disegno nell'area utile */
-export function autoScale(project, sheet, orientation, pad = 16) {
+export function autoScale(project, sheet, orientation, pad = 9) {
   const { draw } = layout(sheet, orientation);
   const b = G.polygonBounds(project.area.points);
   for (const s of SCALES) {
@@ -223,7 +223,8 @@ export function platePlan(project, analysis, opts = {}) {
   const ox = lay.draw.x + lay.draw.w / 2;
   const oy = lay.draw.y + lay.draw.h / 2;
   const P = (p) => ({ x: ox + mm(p.x - cx), y: oy - mm(p.y - cy) });
-  const fits = mm(b.w) + 24 <= lay.draw.w && mm(b.h) + 24 <= lay.draw.h;
+  // stesso margine usato per scegliere la scala: 9 mm per lato
+  const fits = mm(b.w) + 18 <= lay.draw.w && mm(b.h) + 18 <= lay.draw.h;
 
   let o = sheetOpen(lay);
   o += `<clipPath id="dc"><rect x="${lay.draw.x}" y="${lay.draw.y}" width="${lay.draw.w}" height="${lay.draw.h}"/></clipPath>`;

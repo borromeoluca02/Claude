@@ -6,7 +6,7 @@
 import * as G from './geometry.js';
 import { uid, libraryItem, STRUCTURE_LIBRARY, makeStructure } from './model.js';
 import { ROLLER } from './regulation.js';
-import { bakeTrack, analyze, collectObstacles, closeToStartOptions } from './track.js';
+import { bakeTrack, analyze, collectObstacles, closeToStartOptions, edgePaths } from './track.js';
 
 const { DEG, add, mul, sub, dirOf, leftOf, clamp } = G;
 
@@ -641,6 +641,34 @@ function makeLoopVariant(openProject, opt) {
 
 /* ------------------------------------------------------------- punteggio */
 
+/**
+ * Centra il tracciato dentro l'area: una proposta che sta tutta da una parte
+ * del campo è corretta ma sembra sbilanciata, e sul foglio da presentare si
+ * nota. Si sposta solo il punto di partenza, quindi la forma non cambia.
+ */
+function centerInArea(project) {
+  const baked = bakeTrack(project);
+  if (!baked.samples.length) return;
+  const pts = project.area.points;
+  const ab = G.polygonBounds(pts);
+  const { left, right } = edgePaths(baked);
+  const tb = G.polygonBounds([...left, ...right]);
+  let dx = (ab.minX + ab.maxX) / 2 - (tb.minX + tb.maxX) / 2;
+  let dy = (ab.minY + ab.maxY) / 2 - (tb.minY + tb.maxY) / 2;
+  // non si esce dall'area: lo spostamento si limita a quanto c'è di margine
+  const margin = Math.max(0, +(project.genParams && project.genParams.margin) || 0);
+  const slackX = Math.max(0, (ab.w - tb.w) / 2 - margin);
+  const slackY = Math.max(0, (ab.h - tb.h) / 2 - margin);
+  dx = G.clamp(dx, -slackX, slackX) + (tb.minX - ab.minX < margin ? margin - (tb.minX - ab.minX) : 0);
+  dy = G.clamp(dy, -slackY, slackY);
+  if (Math.abs(dx) < 0.05 && Math.abs(dy) < 0.05) return;
+  project.track.start.x = G.round(project.track.start.x + dx, 3);
+  project.track.start.y = G.round(project.track.start.y + dy, 3);
+  for (const s of project.structures || []) {
+    if (s.mode === 'free') { s.x = G.round(s.x + dx, 3); s.y = G.round(s.y + dy, 3); }
+  }
+}
+
 function scoreCandidate(project, cand) {
   const a = analyze(project);
   const gp = project.genParams || {};
@@ -772,6 +800,7 @@ export function generateCandidates(baseProject, options = {}) {
     p2.genParams = gp;
     autoPlaceStructures(p2, { count: gp.structureCount ?? null });
 
+    centerInArea(p2);
     const sc = scoreCandidate(p2, cand);
     results.push({
       id: uid('cand'),
