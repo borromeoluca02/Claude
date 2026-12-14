@@ -86,7 +86,7 @@ function screenAngle(headingRad) {
    si sovrappongono. Si azzera a ogni disegno. */
 let reserved = [];
 /** ingombro approssimato di un'etichetta centrata in (x,y) e ruotata di `ang` */
-function labelRect(x, y, text, ang = 0, chw = 6.8, lh = 15) {
+function labelRect(x, y, text, ang = 0, chw = 7.4, lh = 17) {
   const w = Math.max(18, String(text).length * chw);
   // ingombro reale del testo ruotato: in diagonale occupa più spazio di
   // quanto farebbe pensare la sola larghezza
@@ -118,10 +118,10 @@ export function render(state) {
   out.push(startZone(state, S));
   out.push(structures(state, S));
   out.push(ghost(state, S));
+  out.push(connectHint(state, S));
   if (showLabels && !quota) out.push(trackLabels(state, S, detail));
   if (quota) out.push(quotaLabels(state, S));
   if (!quota) out.push(handles(state, S));
-  out.push(connectHint(state, S));
   out.push(measureOverlay(state, S));
   out.push(scaleBar(state));
   return out.join('');
@@ -341,10 +341,10 @@ function corridor(state, S) {
 /** testo dello sviluppo di gara: passaggi interi + la parte dell'ultimo */
 export function raceSummary(s) {
   if (s.laps > 1) {
+    // il secondo passaggio parte dal rientro, non per forza dalla partenza
+    const secondo = Math.max(0, s.finishStation - (s.rejoinAt || 0));
     const whole = s.laps === 2 ? fmtM(s.totalLength, 2) : `${fmtM(s.totalLength, 2)} × ${s.laps - 1}`;
-    return s.finishAt !== null
-      ? `${s.laps} passaggi · ${whole} + ${fmtM(s.finishStation, 2)} = ${fmtM(s.raceLength, 2)}`
-      : `${s.laps} passaggi · ${fmtM(s.totalLength, 2)} × ${s.laps} = ${fmtM(s.raceLength, 2)}`;
+    return `${s.laps} passaggi · ${whole} + ${fmtM(secondo, 2)} = ${fmtM(s.raceLength, 2)}`;
   }
   return s.finishAt !== null
     ? `Gara ${fmtM(s.raceLength, 2)} · giro ${fmtM(s.totalLength, 2)}`
@@ -404,12 +404,20 @@ function connectHint(state, S) {
   let s = '<g class="connectHint">';
   s += `<line class="cGuide" x1="${a.x.toFixed(1)}" y1="${a.y.toFixed(1)}" x2="${b.x.toFixed(1)}" y2="${b.y.toFixed(1)}"/>`;
   s += `<circle class="cDot" cx="${b.x.toFixed(1)}" cy="${b.y.toFixed(1)}" r="5"/>`;
-  // il pulsante sta a metà strada, spostato in alto per non coprire la pista
-  const mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2 - 26;
-  const w = 108, h = 28;
+  // il pulsante sta a metà strada: fra le posizioni libere si prende la prima
+  const w = 124, h = 32;
+  const cx0 = (a.x + b.x) / 2, cy0 = (a.y + b.y) / 2;
+  let mx = cx0, my = cy0 - 30;
+  for (const [ox, oy] of [[0, -30], [0, 34], [-(w / 2 + 24), 0], [w / 2 + 24, 0], [0, -62], [0, 66]]) {
+    const q = { x: cx0 + ox - w / 2 - 4, y: cy0 + oy - h / 2 - 4, w: w + 8, h: h + 8 };
+    if (q.x > 6 && q.y > 6 && q.x + q.w < state.W - 6 && q.y + q.h < state.H - 50 && !isReserved(q)) {
+      mx = cx0 + ox; my = cy0 + oy; break;
+    }
+  }
   s += `<g class="cBtn" data-act="track.connectHere" data-pick="ui" role="button" tabindex="0">`;
-  s += `<rect x="${(mx - w / 2).toFixed(1)}" y="${(my - h / 2).toFixed(1)}" width="${w}" height="${h}" rx="14"/>`;
-  s += label(mx, my + 4, `Connetti · ${fmtM(c.dist, 1)}`, 'cBtnTxt', 0, ' text-anchor="middle"');
+  s += `<rect x="${(mx - w / 2).toFixed(1)}" y="${(my - h / 2).toFixed(1)}" width="${w}" height="${h}" rx="16"/>`;
+  s += label(mx, my + 5, `Connetti · ${fmtM(c.dist, 1)}`, 'cBtnTxt', 0, ' text-anchor="middle"');
+  reserved.push({ x: mx - w / 2 - 4, y: my - h / 2 - 4, w: w + 8, h: h + 8 });
   s += '</g></g>';
   return s;
 }
@@ -465,16 +473,16 @@ function measureOverlay(state, S) {
     s += `<line class="mHair" x1="${ap.x.toFixed(1)}" y1="${ap.y.toFixed(1)}" x2="${here.x.toFixed(1)}" y2="${here.y.toFixed(1)}"/>`;
   }
 
-  const bw = 182, bh = 16 + rows.length * 13 + (m.from ? 0 : 13);
+  const bw = 204, bh = 18 + rows.length * 15 + (m.from ? 0 : 15);
   let bx = here.x + 14, by = here.y - bh - 10;
   if (bx + bw > state.W - 8) bx = here.x - bw - 14;
   if (by < 8) by = here.y + 14;
   s += `<rect class="mBox" x="${bx.toFixed(1)}" y="${by.toFixed(1)}" width="${bw}" height="${bh}" rx="7"/>`;
   rows.forEach(([k, v], i) => {
-    s += label(bx + 9, by + 16 + i * 13, k, 'mKey');
-    s += label(bx + bw - 9, by + 16 + i * 13, v, 'mVal', 0, ' text-anchor="end"');
+    s += label(bx + 10, by + 18 + i * 15, k, 'mKey');
+    s += label(bx + bw - 10, by + 18 + i * 15, v, 'mVal', 0, ' text-anchor="end"');
   });
-  if (!m.from) s += label(bx + 9, by + 16 + rows.length * 13, 'clicca per fissare il primo punto', 'mHint');
+  if (!m.from) s += label(bx + 10, by + 18 + rows.length * 15, 'clicca per fissare il primo punto', 'mHint');
   return s + '</g>';
 }
 
@@ -598,7 +606,7 @@ function structureText(state, S, st, fp, info) {
   if (avail > 48 && thick > 26 && !quota) {
     const p1 = S(add(c, mul(lineAxis, sep)));
     const p2 = S(sub(c, mul(lineAxis, sep)));
-    const small = st.name.length * 6.6 > avail;
+    const small = st.name.length * 7.2 > avail;
     const nameTxt = fitText(st.name, avail);
     // se il nome cadrebbe su una scritta già disegnata si scambia con l'altezza
     const r1 = labelRect(p1.x, p1.y + 4, nameTxt, ang);
@@ -645,8 +653,10 @@ function structureText(state, S, st, fp, info) {
   if (info && info.gap != null && k > 7 && !quota) {
     const p = S(add(add(c, mul(d, -(st.length / 2 + 1.6))), mul(n, st.width / 2 + 1.1)));
     const gTxt = `Δ ${fmtM(info.gap, 2)}`;
-    s += label(p.x, p.y, gTxt, `gapLbl ${info.level}`, 0, ' text-anchor="middle"');
-    reserve(p.x, p.y, gTxt);
+    if (!isReserved(labelRect(p.x, p.y, gTxt, 0))) {
+      s += label(p.x, p.y, gTxt, `gapLbl ${info.level}`, 0, ' text-anchor="middle"');
+      reserve(p.x, p.y, gTxt);
+    }
   }
   return s;
 }
@@ -664,13 +674,13 @@ function trackLabels(state, S, detail) {
      disegna per ultimo così nessuna quota ci finisce sopra */
   const mainTxt = raceSummary(sts);
   const subTxt = `corsia ${fmtM(sts.minWidth, 2)}–${fmtM(sts.maxWidth, 2)}${sts.isClosed ? ' · anello chiuso' : ''}`;
-  const bw = Math.max(152, mainTxt.length * 7.3 + 26, subTxt.length * 5.8 + 26);
+  const bw = Math.max(164, mainTxt.length * 8 + 28, subTxt.length * 6.4 + 28);
 
   /* Il riquadro dello sviluppo va messo dove non copre nient'altro: si
      provano più posizioni lungo il percorso, da una parte e dall'altra, più
      il centro dell'area, e si tiene quella che si sovrappone di meno alle
      scritte già disegnate (nomi delle strutture, distanze, partenza). */
-  const rectAt = (p) => ({ x: p.x - bw / 2 - 6, y: p.y - 22, w: bw + 12, h: 44 });
+  const rectAt = (p) => ({ x: p.x - bw / 2 - 6, y: p.y - 24, w: bw + 12, h: 48 });
   const inside = (q) => q.x > 10 && q.y > 10 && q.x + q.w < state.W - 10 && q.y + q.h < state.H - 46;
   let centro = { x: 0, y: 0 };
   for (const q of baked.samples) { centro.x += q.x; centro.y += q.y; }
@@ -717,7 +727,7 @@ function trackLabels(state, S, detail) {
           ? [`curva R${fmt(el.radius, 1)} · ${fmt(el.angle, 0)}° · ${fmtM(el.length, 2)}`,
              `R${fmt(el.radius, 1)} · ${fmtM(el.length, 2)}`,
              `R${fmt(el.radius, 1)}`]
-          : [`rettilineo ${fmtM(el.length, 2)}`, fmtM(el.length, 2), fmt(el.length, 0)];
+          : [`rettilineo ${fmtM(el.length, 2)}`, fmtM(el.length, 2), fmtM(el.length, 0)];
         // spazio disponibile in orizzontale e in verticale dentro al tratto
         const dir = el.type === 'arc'
           ? Math.atan2(el.endPoint.y - el.startPoint.y, el.endPoint.x - el.startPoint.x)
@@ -726,8 +736,8 @@ function trackLabels(state, S, detail) {
         const cs = Math.abs(Math.cos(dir)), sn = Math.abs(Math.sin(dir));
         const halfX = ((corda / 2) * cs + (f.width / 2) * sn) * k;
         const halfY = ((corda / 2) * sn + (f.width / 2) * cs) * k;
-        if (halfY > 8.5) {
-          const txt = varianti.find((t) => t.length * 3.3 + 6 <= halfX);
+        if (halfY > 9.5) {
+          const txt = varianti.find((t) => t.length * 3.7 + 7 <= halfX);
           if (txt && !inBox(p, txt, 0)) {
             s += label(p.x, p.y + 4, txt, `elLbl inLane ${lvl}`, 0, ' text-anchor="middle"');
             reserve(p.x, p.y + 4, txt, 0);
@@ -771,9 +781,9 @@ function trackLabels(state, S, detail) {
     });
   }
 
-  s += `<rect class="totalBg" x="${(pm.x - bw / 2).toFixed(1)}" y="${(pm.y - 16).toFixed(1)}" width="${bw.toFixed(1)}" height="32" rx="7"/>`;
+  s += `<rect class="totalBg" x="${(pm.x - bw / 2).toFixed(1)}" y="${(pm.y - 18).toFixed(1)}" width="${bw.toFixed(1)}" height="36" rx="9"/>`;
   s += label(pm.x, pm.y - 1, mainTxt, 'totalLbl', 0, ' text-anchor="middle"');
-  s += label(pm.x, pm.y + 12, subTxt, 'totalSub', 0, ' text-anchor="middle"');
+  s += label(pm.x, pm.y + 13.5, subTxt, 'totalSub', 0, ' text-anchor="middle"');
   return s + '</g>';
 }
 

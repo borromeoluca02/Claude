@@ -980,19 +980,22 @@ const actions = {
       return fuori * 100 + incroci * 60 + giri * 0.25 + lung * 0.2;
     };
     let scelto = null, migliore = Infinity;
-    for (const o of opts.slice(0, 16)) {
-      const v = voto(o.elements);
+    opts.slice(0, 20).forEach((o, i) => {
+      // l'elenco arriva già ordinato dal raccordo più dolce: qui si tiene
+      // conto solo di area e incroci, senza stravolgere quell'ordine
+      const v = voto(o.elements) + i * 1.5 + (o.turn || 0) * 0.2;
       if (v < migliore) { migliore = v; scelto = o; }
-    }
+    });
     if (!scelto) { toast('Non riesco a costruire il raccordo: avvicinati di più alla pista', true); return; }
     t.elements.push(...scelto.elements);
-    t.rejoinAt = G.round(c.station, 2);
+    // il rientro è dove il raccordo entra davvero in pista, non dove passava
+    t.rejoinAt = G.round(scelto.station ?? c.station, 2);
     t.laps = Math.max(2, t.laps || 1);
     if (t.finishAt !== null && t.finishAt < t.rejoinAt) t.finishAt = null;
     state.tool = 'finish';
     commit();
     paintPanel();
-    toast(`Giro chiuso rientrando a ${fmt(c.station, 1)} m. Ora clicca sulla pista per mettere l'arrivo.`);
+    toast(`Rientro a ${fmt(t.rejoinAt, 1)} m con ${scelto.elements.length === 1 ? 'una curva' : scelto.elements.length + ' tratti'}, modificabili come gli altri. Ora clicca sulla pista per mettere l'arrivo.`);
   },
   'track.closeLoop': () => {
     const baked = state.analysis.baked;

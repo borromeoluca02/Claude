@@ -638,7 +638,9 @@ export function rejoinJoined(baked, station) {
   const f = frameAt(baked, station);
   const d = G.dist(baked.endPoint, f.point);
   const turn = Math.abs(G.wrapPi(baked.endHeading - f.heading)) * G.RAD;
-  return d <= 1.2 && turn <= 8;
+  // il rientro vale in qualunque punto della carreggiata, non solo in mezzeria
+  const mezza = (f.width || 5) / 2 + 0.6;
+  return d <= mezza && turn <= 10;
 }
 
 export function finishClearance(baked, obstacles, stats) {
@@ -1020,17 +1022,24 @@ export function closeToStartOptions(baked, width, radii = [3, 4, 5, 6, 8, 10], r
 export function connectTarget(baked, opts = {}) {
   if (baked.elements.length < 2) return null;
   const maxDist = opts.maxDist ?? 14;
-  const skipTail = opts.skipTail ?? Math.min(12, baked.totalLength * 0.25);
+  // si esclude la coda appena disegnata: agganciarsi al pezzo da cui si sta
+  // uscendo vorrebbe dire tornare indietro su sé stessi
+  const skipTail = opts.skipTail ?? Math.max(15, Math.min(baked.totalLength * 0.35, 60));
   const end = baked.endPoint;
   let best = null;
   for (const q of baked.samples) {
     if (q.s > baked.totalLength - skipTail) break;
     const d = G.dist(end, q);
-    if (!best || d < best.dist) best = { station: q.s, dist: d, point: { x: q.x, y: q.y }, heading: q.heading };
+    if (d > maxDist * 1.6) continue;
+    const turn = Math.abs(G.wrapPi(baked.endHeading - q.heading)) * G.RAD;
+    // meglio un punto un po' più lontano ma con la direzione giusta che uno
+    // vicinissimo da prendere contromano
+    const voto = d + turn * 0.06;
+    if (!best || voto < best.voto) {
+      best = { station: q.s, dist: d, point: { x: q.x, y: q.y }, heading: q.heading, turn, voto };
+    }
   }
   if (!best || best.dist > maxDist) return null;
-  // allineamento: quanto manca a essere già agganciati
-  best.turn = Math.abs(G.wrapPi(baked.endHeading - best.heading)) * G.RAD;
   best.joined = best.dist <= 1.2 && best.turn <= 8;
   return best;
 }
@@ -1040,17 +1049,56 @@ export function connectTarget(baked, opts = {}) {
  * della pista, con la stessa direzione: è il «connetti» che chiude il giro
  * anche quando il rientro non avviene in partenza.
  */
-export function connectToStationOptions(baked, station, width, radii = [2, 2.5, 3, 4, 5, 6, 8, 10]) {
-  const f = frameAt(baked, G.clamp(station, 0, baked.totalLength));
+export function connectToStationOptions(baked, station, width, radii = [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]) {
   const axisRadii = radii.map((r) => Math.max(width / 2 + 0.25, r + width / 2));
   const from = { x: baked.endPoint.x, y: baked.endPoint.y, heading: baked.endHeading };
-  const to = { x: f.point.x, y: f.point.y, heading: f.heading };
+  const s0 = G.clamp(station, 0, baked.totalLength);
+  /* Il punto d'innesto non è un punto solo: si può entrare in pista più
+     avanti lungo lo stesso tratto e in qualunque punto della carreggiata, non
+     per forza sulla mezzeria. Senza queste due libertà l'unica soluzione
+     geometrica, quando la fine arriva quasi addosso alla pista con un angolo,
+     sarebbe un giro completo: corretto per la matematica, assurdo in pista.
+     Lasciando scorrere innesto e scostamento basta una curva. */
   const sols = [];
-  for (const r of axisRadii) for (const s of dubinsPaths(from, to, r)) sols.push(s);
-  return sols
-    .sort((a, b) => a.length - b.length)
+  const maxSlide = Math.max(8, Math.min(28, baked.totalLength - s0 - 0.5));
+  for (let ds = 0; ds <= maxSlide; ds += 1) {
+    const s = s0 + ds;
+    const f = frameAt(baked, s);
+    const n = leftOf(f.heading);
+    const half = Math.max(0, (f.width || width) / 2 - 0.4);
+    for (let dl = -half; dl <= half + 1e-6; dl += 0.5) {
+      const to = { x: f.point.x + n.x * dl, y: f.point.y + n.y * dl, heading: f.heading };
+      for (const r of axisRadii) {
+        for (const sol of dubinsPaths(from, to, r)) {
+          const turn = (sol.t + sol.q) * G.RAD;
+          if (!Number.isFinite(turn) || !Number.isFinite(sol.length)) continue;
+          // raggio interno del raccordo: sotto i tre metri il regolamento
+          // storce il naso, quindi si preferisce stare larghi se si può
+          const rIn = Math.max(0.1, r - width / 2);
+          sols.push({ ...sol, station: s, slide: ds, side: dl, turn, rIn });
+        }
+      }
+    }
+  }
+  const costo = (s) => s.turn * 0.6 + s.length + Math.abs(s.side) * 0.6 + s.slide * 0.35
+    + Math.max(0, 3 - s.rIn) * 3;
+  // niente cappi: oltre mezzo giro di sterzata il raccordo non è un raccordo
+  const buoni = sols.filter((s) => s.turn <= 150);
+  const lista = (buoni.length ? buoni : sols)
+    // conta prima quanto sterza, poi quanto è lungo, poi quanto entra di lato
+    // sterzata, lunghezza, quanto entra di lato e quanto lontano dal punto
+    // indicato: il raccordo deve restare dove l'utente ha chiesto
+    .sort((a, b) => costo(a) - costo(b))
     .map((s) => ({ ...s, elements: dubinsElements(s, width) }))
     .filter((s) => s.elements.length);
+  // una proposta per punto d'innesto: le varianti servono a poter scegliere
+  const visti = new Set();
+  return lista.filter((s) => {
+    const k = Math.round(s.station);
+    if (visti.has(k)) return false;
+    visti.add(k);
+    return true;
+  });
 }
 
 /** geometria di una via di fuga: stessa costruzione del tracciato di gara */

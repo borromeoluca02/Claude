@@ -76,7 +76,7 @@ const line = (pts, stroke, opts = {}) => ({
   kind: 'line',
 });
 const text = (p, txt, opts = {}) => ({
-  p, txt, fill: opts.fill || '#0f1a28', size: opts.size || 11, weight: opts.weight || 600,
+  p, txt, fill: opts.fill || '#0f1a28', size: opts.size || 12.5, weight: opts.weight || 600,
   layer: opts.layer ?? L.SCRITTE,
   d: p.d + (opts.bias || 0.4), kind: 'text', halo: opts.halo !== false,
 });
@@ -120,7 +120,7 @@ function prism(P, base, hStart, hEnd, color, label) {
   out.push(face(top, color, { stroke: shade(color, 0.6), width: 0.8, bias: 0.05 }));
   if (label) {
     const c = top.reduce((a, p) => ({ x: a.x + p.x / top.length, y: a.y + p.y / top.length, d: a.d + p.d / top.length }), { x: 0, y: 0, d: 0 });
-    out.push(text(c, label.txt, { fill: '#fff', size: label.size || 10, bias: 0.2 }));
+    out.push(text(c, label.txt, { fill: '#fff', size: label.size || 11.5, bias: 0.2 }));
   }
   return out;
 }
@@ -146,7 +146,7 @@ export function render3d(state) {
     items.push(face(z.points.map((p) => P(p.x, p.y, 0.01)), k.color, { opacity: 0.22, stroke: k.color, width: 1.4, dash: '7 5', layer: L.ZONE }));
     if (cam.labels) {
       const c = G.polygonCentroid(z.points);
-      items.push(text(P(c.x, c.y, 0.02), z.name, { fill: shade(k.color, 0.8), size: 11, bias: 0.3 }));
+      items.push(text(P(c.x, c.y, 0.02), z.name, { fill: shade(k.color, 0.8), size: 12.5, bias: 0.3 }));
     }
   }
 
@@ -160,7 +160,7 @@ export function render3d(state) {
     items.push(line(ep.right.map((p) => P(p.x, p.y, 0.03)), '#6b7886', { width: 1.2, dash: '7 5', layer: L.FUGA }));
     if (cam.labels) {
       const f = frameAt(bk, bk.totalLength / 2);
-      items.push(text(P(f.point.x, f.point.y, 0.05), r.name, { fill: '#55626f', size: 10 }));
+      items.push(text(P(f.point.x, f.point.y, 0.05), r.name, { fill: '#55626f', size: 11.5 }));
     }
   }
 
@@ -183,13 +183,13 @@ export function render3d(state) {
   if (gate) {
     for (const bx of gate.boxes) {
       items.push(face(bx.corners.map((p) => P(p.x, p.y, 0.05)), '#f2e2a8', { stroke: '#8a7330', width: 0.8, layer: L.PARTENZA }));
-      if (cam.labels) items.push(text(P(bx.center.x, bx.center.y, 0.07), String(bx.lane), { fill: '#6b5a20', size: 10 }));
+      if (cam.labels) items.push(text(P(bx.center.x, bx.center.y, 0.07), String(bx.lane), { fill: '#6b5a20', size: 11.5 }));
     }
     const a = gate.startLine[0], b = gate.startLine[1];
     items.push(...prism(P, [a, b, { x: b.x - 0.25, y: b.y }, { x: a.x - 0.25, y: a.y }], 0.02, 0.02, '#1a1f26'));
     if (cam.labels) {
       const c = gate.center;
-      items.push(text(P(c.x, c.y, 0.3), 'PARTENZA', { fill: '#6b5a20', size: 11, weight: 700 }));
+      items.push(text(P(c.x, c.y, 0.3), 'PARTENZA', { fill: '#6b5a20', size: 12.5, weight: 700 }));
     }
   }
   const ramp = startRampGeometry(project, baked);
@@ -227,7 +227,7 @@ export function render3d(state) {
         ];
         strutture.push(...prism(P, base, 0.35, 0.35, '#e06a2b'));
       }
-      if (cam.labels) strutture.push(text(P(c.x, c.y, 0.5), st.name, { fill: shade(colore, 0.8), size: 10 }));
+      if (cam.labels) strutture.push(text(P(c.x, c.y, 0.5), st.name, { fill: shade(colore, 0.8), size: 11.5 }));
     } else {
       strutture.push(...prism(P, fp.corners, h, h, colore, etichetta));
     }
@@ -244,7 +244,7 @@ export function render3d(state) {
     const f = band.frame;
     if (cam.labels) {
       const p = G.add(f.point, G.mul(G.leftOf(f.heading), -(f.width / 2 + 1.6)));
-      items.push(text(P(p.x, p.y, 0.3), 'ARRIVO', { fill: '#15181c', size: 11, weight: 700 }));
+      items.push(text(P(p.x, p.y, 0.3), 'ARRIVO', { fill: '#15181c', size: 12.5, weight: 700 }));
     }
   }
 
@@ -252,7 +252,7 @@ export function render3d(state) {
   const b = G.polygonBounds(apts.length >= 3 ? apts : [G.vec(0, 0), G.vec(10, 10)]);
   const nx = b.maxX + 4, ny = b.maxY + 4;
   items.push(line([P(nx, ny - 3, 0), P(nx, ny + 3, 0)], '#5b6b7c', { width: 1.6, layer: L.SEGNI }));
-  items.push(text(P(nx, ny + 4.4, 0), 'N', { fill: '#5b6b7c', size: 12, weight: 700 }));
+  items.push(text(P(nx, ny + 4.4, 0), 'N', { fill: '#5b6b7c', size: 13.5, weight: 700 }));
 
   /* ------------------------------------------------ disegno ordinato */
   items.sort((a, b2) => (a.layer - b2.layer) || (a.d - b2.d));
