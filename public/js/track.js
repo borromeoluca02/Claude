@@ -33,10 +33,16 @@ export function bakeTrack(project) {
     let length, endPoint, endHeading, center = null, startAngle = 0, sweep = 0;
 
     if (e.type === 'arc') {
-      // il raggio indicato è quello interno: l'asse corre mezza corsia più in là
-      const meanW = (((+e.widthStart) || 0) + ((+e.widthEnd) || 0)) / 2;
+      // il raggio indicato è quello del bordo interno della curva: l'asse
+      // corre più in là di quanto è larga la carreggiata da quel lato
+      // se un tratto non porta ancora i lati si ricade sulla larghezza totale
+      const half0 = ((+e.widthStart) || 0) / 2, half1 = ((+e.widthEnd) || half0 * 2) / 2;
+      const pick = (a, b, da, db) => ((Number.isFinite(+a) ? +a : da) + (Number.isFinite(+b) ? +b : db)) / 2;
+      const inner = e.dir === 'right'
+        ? pick(e.rightStart, e.rightEnd, half0, half1)
+        : pick(e.leftStart, e.leftEnd, half0, half1);
       const rInner = Math.max(0, +e.radius || 0);
-      const r = Math.max(0.2, rInner + meanW / 2);
+      const r = Math.max(0.2, rInner + inner);
       sweep = (e.dir === 'right' ? -1 : 1) * (e.angle || 0) * DEG;
       const n = leftOf(h);
       center = e.dir === 'right' ? sub(p, mul(n, r)) : add(p, mul(n, r));
@@ -83,7 +89,9 @@ export function frameAt(baked, s) {
   let el = els[els.length - 1];
   for (const e of els) { if (sc <= e.endStation + 1e-9) { el = e; break; } }
   const t = el.length < 1e-9 ? 0 : clamp((sc - el.startStation) / el.length, 0, 1);
-  const width = G.lerp(el.widthStart, el.widthEnd, t);
+  const left = G.lerp(el.leftStart ?? el.widthStart / 2, el.leftEnd ?? el.widthEnd / 2, t);
+  const right = G.lerp(el.rightStart ?? el.widthStart / 2, el.rightEnd ?? el.widthEnd / 2, t);
+  const width = left + right;
   if (el.type === 'arc') {
     const a = el.startAngle + el.sweep * t;
     // sull'arco conta il raggio dell'asse, non quello interno dichiarato
@@ -91,12 +99,12 @@ export function frameAt(baked, s) {
     return {
       point: add(el.center, { x: ra * Math.cos(a), y: ra * Math.sin(a) }),
       heading: el.startHeading + el.sweep * t,
-      width, element: el, t,
+      width, left, right, element: el, t,
     };
   }
   return {
     point: add(el.startPoint, mul(dirOf(el.startHeading), el.length * t)),
-    heading: el.startHeading, width, element: el, t,
+    heading: el.startHeading, width, left, right, element: el, t,
   };
 }
 
@@ -112,7 +120,7 @@ export function widthAt(baked, s) { return frameAt(baked, s).width; }
 export function sampleCenterline(baked, step = 0.4) {
   const out = [];
   if (!baked.elements.length) {
-    out.push({ x: baked.startPoint.x, y: baked.startPoint.y, s: 0, heading: baked.startHeading, width: 5, ei: -1 });
+    out.push({ x: baked.startPoint.x, y: baked.startPoint.y, s: 0, heading: baked.startHeading, width: 5, left: 2.5, right: 2.5, ei: -1 });
     return out;
   }
   baked.elements.forEach((el, ei) => {
@@ -120,7 +128,9 @@ export function sampleCenterline(baked, step = 0.4) {
     const rAxis = el.type === 'arc' ? el.length / Math.abs(el.sweep || 1) : 0;
     for (let i = 0; i < n; i++) {
       const t = i / (n - 1);
-      const width = G.lerp(el.widthStart, el.widthEnd, t);
+      const left = G.lerp(el.leftStart ?? el.widthStart / 2, el.leftEnd ?? el.widthEnd / 2, t);
+      const right = G.lerp(el.rightStart ?? el.widthStart / 2, el.rightEnd ?? el.widthEnd / 2, t);
+      const width = left + right;
       let point, heading;
       if (el.type === 'arc') {
         const a = el.startAngle + el.sweep * t;
@@ -130,7 +140,7 @@ export function sampleCenterline(baked, step = 0.4) {
         point = add(el.startPoint, mul(dirOf(el.startHeading), el.length * t));
         heading = el.startHeading;
       }
-      out.push({ x: point.x, y: point.y, s: el.startStation + el.length * t, heading, width, ei });
+      out.push({ x: point.x, y: point.y, s: el.startStation + el.length * t, heading, width, left, right, ei });
     }
   });
   return out;
@@ -141,10 +151,23 @@ export function edgePaths(baked, step = 0.4) {
   const left = [], right = [];
   for (const sm of baked.samples.length ? baked.samples : sampleCenterline(baked, step)) {
     const n = leftOf(sm.heading);
-    left.push({ x: sm.x + n.x * sm.width / 2, y: sm.y + n.y * sm.width / 2, s: sm.s, ei: sm.ei });
-    right.push({ x: sm.x - n.x * sm.width / 2, y: sm.y - n.y * sm.width / 2, s: sm.s, ei: sm.ei });
+    const dl = sm.left ?? sm.width / 2, dr = sm.right ?? sm.width / 2;
+    left.push({ x: sm.x + n.x * dl, y: sm.y + n.y * dl, s: sm.s, ei: sm.ei });
+    right.push({ x: sm.x - n.x * dr, y: sm.y - n.y * dr, s: sm.s, ei: sm.ei });
   }
   return { left, right };
+}
+
+/** linea di mezzeria vera: a metà fra i due bordi (coincide con l'asse se la
+ *  carreggiata è simmetrica). È la linea su cui il regolamento misura. */
+export function centerPaths(baked) {
+  const out = [];
+  for (const sm of baked.samples) {
+    const n = leftOf(sm.heading);
+    const o = ((sm.left ?? sm.width / 2) - (sm.right ?? sm.width / 2)) / 2;
+    out.push({ x: sm.x + n.x * o, y: sm.y + n.y * o, s: sm.s, ei: sm.ei });
+  }
+  return out;
 }
 
 /** proietta un punto sull'asse → { station, side, dist } */
@@ -208,10 +231,14 @@ export function startGateGeometry(project, baked) {
   const totalW = lanes * lw;
   const p0 = baked.startPoint, h0 = baked.startHeading;
   const d = dirOf(h0), n = leftOf(h0);
+  // la griglia sta in mezzo alla carreggiata: se i due lati sono diversi la
+  // mezzeria non coincide con l'asse di costruzione
+  const f0 = frameAt(baked, 0);
+  const off = ((f0.left ?? f0.width / 2) - (f0.right ?? f0.width / 2)) / 2;
 
   const at = (sAlong, lateral) => ({
-    x: p0.x + d.x * sAlong + n.x * lateral,
-    y: p0.y + d.y * sAlong + n.y * lateral,
+    x: p0.x + d.x * sAlong + n.x * (lateral + off),
+    y: p0.y + d.y * sAlong + n.y * (lateral + off),
   });
 
   const boxes = [];
@@ -234,7 +261,8 @@ export function startGateGeometry(project, baked) {
       const s = (i / (steps - 1)) * Math.min(run, baked.totalLength);
       const f = frameAt(baked, s);
       const nn = leftOf(f.heading);
-      pts.push({ x: f.point.x + nn.x * lateral, y: f.point.y + nn.y * lateral });
+      const o = ((f.left ?? f.width / 2) - (f.right ?? f.width / 2)) / 2;
+      pts.push({ x: f.point.x + nn.x * (lateral + o), y: f.point.y + nn.y * (lateral + o) });
     }
     laneLines.push(pts);
   }
@@ -262,7 +290,9 @@ export function startRampGeometry(project, baked) {
   const W = Math.max(0.5, +sr.width || 5);
   const p0 = baked.startPoint, h0 = baked.startHeading;
   const d = dirOf(h0), n = leftOf(h0);
-  const center = add(p0, mul(d, -L / 2));
+  const f0 = frameAt(baked, 0);
+  const off0 = ((f0.left ?? f0.width / 2) - (f0.right ?? f0.width / 2)) / 2;
+  const center = add(add(p0, mul(d, -L / 2)), mul(n, off0));
   const hl = L / 2, hw = W / 2;
   const corners = [
     { x: center.x + d.x * hl + n.x * hw, y: center.y + d.y * hl + n.y * hw },
@@ -291,7 +321,9 @@ export function finishBandCells(baked, station, cell = 0.5) {
   const at = (s, rel) => {
     const f = frameAt(baked, G.clamp(s, 0, baked.totalLength));
     const n = G.leftOf(f.heading);
-    return add(f.point, mul(n, rel * f.width));   // rel: -0.5 .. +0.5
+    const l = f.left ?? f.width / 2, r = f.right ?? f.width / 2;
+    // rel: +0.5 al bordo sinistro, -0.5 a quello destro
+    return add(f.point, mul(n, (rel + 0.5) * (l + r) - r));
   };
   const cells = [];
   for (let row = 0; row < 2; row++) {
@@ -531,6 +563,13 @@ export function analyze(project) {
     curvesByRadius: byRadius,
     structureCount: project.structures.length,
     minWidth: minW, maxWidth: maxW,
+    // il regolamento misura in mezzeria: con una carreggiata asimmetrica la
+    // mezzeria non coincide con l'asse su cui è costruito il tracciato
+    centerLength: G.polylineLength(centerPaths(baked)),
+    raceCenterLength: baked.totalLength > 0.01
+      ? raceLength * (G.polylineLength(centerPaths(baked)) / baked.totalLength) : raceLength,
+    asymmetric: baked.elements.some((e) => Math.abs((e.leftStart ?? 0) - (e.rightStart ?? 0)) > 0.01
+      || Math.abs((e.leftEnd ?? 0) - (e.rightEnd ?? 0)) > 0.01),
     areaValue: areaVal,
     areaUsed: baked.samples.reduce((a, p, i, arr) => i ? a + G.dist(arr[i - 1], p) * p.width : 0, 0),
     crossings: crossings.length,
@@ -604,12 +643,13 @@ export function regulationChecks(project, baked, obstacles, stats) {
 
   if (project.discipline === 'roller') {
     const R = ROLLER;
-    const race = stats.raceLength;
+    // la misura di regolamento è quella in mezzeria alla carreggiata
+    const race = stats.asymmetric ? stats.raceCenterLength : stats.raceLength;
     add('Lunghezza totale 250–300 m',
       race >= R.totalLengthMin && race <= R.totalLengthMax,
-      stats.laps > 1 || stats.finishAt !== null
+      (stats.laps > 1 || stats.finishAt !== null
         ? `${n2(race, 1)} m (giro ${n2(baked.totalLength, 1)} m × ${stats.laps} passaggi, arrivo a ${n2(stats.finishStation, 1)} m)`
-        : `${n2(race, 1)} m`, 'Art. 65.4');
+        : `${n2(race, 1)} m`) + (stats.asymmetric ? ' · misurata in mezzeria' : ''), 'Art. 65.4');
 
     // rettilineo di partenza: primo elemento rettilineo, almeno 20 m
     const first = els[0];

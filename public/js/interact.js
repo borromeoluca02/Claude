@@ -29,7 +29,10 @@ export function attachInteractions(svg, api) {
   function pickOf(e) {
     const t = e.target.closest && e.target.closest('[data-pick]');
     if (!t) return null;
-    return { pick: t.getAttribute('data-pick'), id: t.getAttribute('data-id'), index: +t.getAttribute('data-index') };
+    return {
+      pick: t.getAttribute('data-pick'), id: t.getAttribute('data-id'), index: +t.getAttribute('data-index'),
+      side: t.getAttribute('data-side'), where: t.getAttribute('data-where'),
+    };
   }
 
   svg.addEventListener('pointerdown', (e) => {
@@ -90,6 +93,18 @@ export function attachInteractions(svg, api) {
           const s = st.project.structures.find((x) => x.id === hit.id);
           api.select({ kind: 'structure', id: hit.id });
           if (s && !s.locked) drag = { kind: 'structure', id: hit.id, orig: { ...s }, from: wp };
+          return;
+        }
+        case 'width': {
+          const el = st.project.track.elements.find((x) => x.id === hit.id);
+          api.select({ kind: 'element', id: hit.id });
+          if (el) {
+            drag = {
+              kind: 'width', id: hit.id, side: hit.side, where: hit.where,
+              orig: { ...el }, from: wp,
+              whole: e.altKey, both: e.shiftKey,
+            };
+          }
           return;
         }
         case 'node': {
@@ -204,6 +219,10 @@ export function attachInteractions(svg, api) {
       const a = Math.atan2(s.y - wp.y, s.x - wp.x) * G.RAD;
       s.heading = st.snap ? Math.round(a / 5) * 5 : Math.round(a * 10) / 10;
       api.live();
+      return;
+    }
+    if (drag.kind === 'width') {
+      api.dragWidth(drag, wp);
       return;
     }
     if (drag.kind === 'node') {

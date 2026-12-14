@@ -152,14 +152,14 @@ export function homeHTML(state) {
   <aside class="wrail">
     <div class="wbrand"><span class="logo">⛸</span><span>Cross<b>Builder</b></span></div>
     <nav class="wnav">
-      <button class="wnavb on" data-act="home.scroll:new">✏️ Nuovo percorso</button>
-      <button class="wnavb" data-act="home.scroll:mine">📂 I miei lavori <em>${locals.length}</em></button>
-      ${resume ? `<button class="wnavb" data-act="home.resume">↩︎ Riprendi l'ultimo</button>` : ''}
+      <button class="wnavb on" data-act="home.scroll:new">Nuovo percorso</button>
+      <button class="wnavb" data-act="home.scroll:mine">I miei lavori <em>${locals.length}</em></button>
+      ${resume ? `<button class="wnavb" data-act="home.resume">Riprendi l'ultimo</button>` : ''}
     </nav>
     <div class="wsep"></div>
     <nav class="wnav">
-      <button class="wnavb" data-act="imp.json">⬆︎ Importa da file</button>
-      <button class="wnavb" data-act="home.cloud">☁︎ ${state.user ? 'Il mio cloud' : 'Collega il cloud'}</button>
+      <button class="wnavb" data-act="imp.json">Importa da file</button>
+      <button class="wnavb" data-act="home.cloud">${state.user ? 'Il mio cloud' : 'Collega il cloud'}</button>
     </nav>
     <div class="wfoot">
       <p>${state.user

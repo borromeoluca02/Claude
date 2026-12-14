@@ -134,16 +134,16 @@ function paintHint() {
   let msg = '';
   if (state.tool === 'draw') {
     msg = !state.project.track.elements.length && !state.drawArmed
-      ? '✏️ Passo 1: clicca sulla mappa dove deve partire il percorso.'
-      : '✏️ Muovi il puntatore: la corsia si allunga in tempo reale. Clicca per fissare la lunghezza.';
+      ? 'Passo 1: clicca sulla mappa dove deve partire il percorso.'
+      : 'Muovi il puntatore: la corsia si allunga in tempo reale. Clicca per fissare la lunghezza.';
   }
   else if (state.tool && state.tool.startsWith('add:')) msg = `Tocca la mappa per posizionare «${libraryItem(state.tool.slice(4)).name}».`;
-  else if (state.tool === 'finish') msg = '🏁 Clicca sul percorso dove deve stare la linea di arrivo.';
-  else if (state.mode === 'quota') msg = '📐 Modalità quota: tutto bloccato. Muovi il puntatore sulla pista per leggere le misure, clicca per fissare il primo punto.';
+  else if (state.tool === 'finish') msg = 'Clicca sul percorso dove deve stare la linea di arrivo.';
+  else if (state.mode === 'quota') msg = 'Modalità quota: tutto bloccato. Muovi il puntatore sulla pista per leggere le misure, clicca per fissare il primo punto.';
   else if (state.mode === 'map') msg = state.mapDrag === 'rotate'
-    ? '🛰 Trascina per ruotare lo sfondo attorno al centro dell\'area. Quando è a posto, fissalo.'
-    : '🛰 Trascina per spostare lo sfondo sotto il disegno (Maiusc per ruotare). Quando è a posto, fissalo.';
-  else if (state.mode === 'area') msg = '◇ Trascina i vertici per modificare l\'area.';
+    ? 'Trascina per ruotare lo sfondo attorno al centro dell\'area. Quando è a posto, fissalo.'
+    : 'Trascina per spostare lo sfondo sotto il disegno (Maiusc per ruotare). Quando è a posto, fissalo.';
+  else if (state.mode === 'area') msg = 'Trascina i vertici per modificare l\'area.';
   if (msg) {
     hintBar.hidden = false;
     hintBar.innerHTML = `<span>${msg}</span> <button class="btn mini" data-act="tool:none" style="margin-left:8px">Esci</button>`;
@@ -333,6 +333,7 @@ function selectedElement() {
 }
 function elIndex(id) { return state.project.track.elements.findIndex((e) => e.id === id); }
 function stIndex(id) { return state.project.structures.findIndex((s) => s.id === id); }
+function elById(id) { return state.project.track.elements.find((e) => e.id === id) || null; }
 
 function centerOn(point) {
   state.view.cx = point.x; state.view.cy = point.y;
@@ -413,6 +414,19 @@ function applyBind(target) {
   }
   if (target.type === 'range') {
     setPath(state.project, path, parseFloat(target.value));
+    return true;
+  }
+  const mw = path.match(/^track\.elements\.(\d+)\.(widthStart|widthEnd|leftStart|leftEnd|rightStart|rightEnd)$/);
+  if (mw && target.type === 'number') {
+    const raw = target.value.trim();
+    const v = parseFloat(raw.replace(',', '.'));
+    if (raw === '' || Number.isNaN(v)) return false;
+    const el = state.project.track.elements[+mw[1]];
+    if (!el) return false;
+    if (mw[2] === 'widthStart') { el.leftStart = el.rightStart = Math.max(0, v) / 2; }
+    else if (mw[2] === 'widthEnd') { el.leftEnd = el.rightEnd = Math.max(0, v) / 2; }
+    else el[mw[2]] = Math.max(0, v);
+    syncWidths(el);
     return true;
   }
   if (target.type === 'number') {
@@ -720,17 +734,60 @@ const actions = {
   },
 
   /* --- elementi del percorso --- */
-  'el.addStraight': () => { state.project.track.elements.push(makeElement('straight', { length: 12, widthStart: state.project.track.defaultWidth })); commit(); },
-  'el.addArc': () => { state.project.track.elements.push(makeElement('arc', { radius: state.drawRadius, angle: 90, widthStart: state.project.track.defaultWidth })); commit(); },
+  'el.addStraight': () => {
+    const els = state.project.track.elements;
+    els.push(makeElement('straight', { length: 12, ...sidesAfter(els.length - 1) }));
+    commit();
+  },
+  'el.addArc': () => {
+    const els = state.project.track.elements;
+    els.push(makeElement('arc', { radius: state.drawRadius, angle: 90, ...sidesAfter(els.length - 1) }));
+    commit();
+  },
   'el.insStraight': (id) => {
     const i = elIndex(id);
-    state.project.track.elements.splice(i + 1, 0, makeElement('straight', { length: 10, widthStart: state.project.track.defaultWidth }));
+    state.project.track.elements.splice(i + 1, 0, makeElement('straight', { length: 10, ...sidesAfter(i) }));
     commit();
   },
   'el.insArc': (id) => {
     const i = elIndex(id);
-    state.project.track.elements.splice(i + 1, 0, makeElement('arc', { radius: state.drawRadius, angle: 90, widthStart: state.project.track.defaultWidth }));
+    state.project.track.elements.splice(i + 1, 0, makeElement('arc', { radius: state.drawRadius, angle: 90, ...sidesAfter(i) }));
     commit();
+  },
+  /* --- larghezza della carreggiata, per lato --- */
+  'el.wUniform': (id) => {
+    const el = elById(id); if (!el) return;
+    el.leftEnd = el.leftStart; el.rightEnd = el.rightStart;
+    syncWidths(el); commit();
+    toast('Larghezza costante su tutto il tratto');
+  },
+  'el.wSym': (id) => {
+    const el = elById(id); if (!el) return;
+    const a = (el.leftStart + el.rightStart) / 2, b = (el.leftEnd + el.rightEnd) / 2;
+    el.leftStart = el.rightStart = G.round(a, 2);
+    el.leftEnd = el.rightEnd = G.round(b, 2);
+    syncWidths(el); commit();
+    toast('Carreggiata simmetrica rispetto all\'asse');
+  },
+  'el.wBlend': (id) => {
+    const els = state.project.track.elements;
+    const i = els.findIndex((x) => x.id === id);
+    if (i <= 0) return;
+    const prev = els[i - 1], el = els[i];
+    // parte da dove finisce il tratto precedente e arriva alla misura voluta:
+    // la variazione si distribuisce su tutta la curva o su tutto il rettilineo
+    el.leftStart = prev.leftEnd; el.rightStart = prev.rightEnd;
+    syncWidths(el); commit();
+    toast('Variazione distribuita su tutto il tratto');
+  },
+  'el.wStep': (id) => {
+    const els = state.project.track.elements;
+    const i = els.findIndex((x) => x.id === id);
+    if (i <= 0) return;
+    const el = els[i];
+    el.leftEnd = el.leftStart; el.rightEnd = el.rightStart;
+    syncWidths(el); commit();
+    toast('Gradino netto all\'inizio del tratto');
   },
   'el.dup': (id) => {
     const i = elIndex(id);
@@ -753,16 +810,16 @@ const actions = {
   },
   'track.applyWidthAll': () => {
     const w = state.project.track.defaultWidth;
-    state.project.track.elements.forEach((e) => { e.widthStart = w; e.widthEnd = w; });
+    state.project.track.elements.forEach((e) => setWidth(e, w));
     commit(); toast(`Larghezza ${fmtM(w, 2)} su tutti i tratti`);
   },
   'track.taperTo3': () => {
     const el = selectedElement();
     if (!el) return toast('Seleziona prima un tratto', true);
     const i = elIndex(el.id);
-    el.widthEnd = 3;
+    el.leftEnd = el.rightEnd = 1.5; syncWidths(el);
     const next = state.project.track.elements[i + 1];
-    if (next) next.widthStart = 3;
+    if (next) { next.leftStart = next.rightStart = 1.5; syncWidths(next); }
     commit(); toast('Restringimento a 3 m applicato');
   },
   'track.closeLoop': () => {
@@ -852,7 +909,15 @@ const actions = {
     commit();
     toast(`«${s.name}» riportata alle misure di riferimento`);
   },
-  'st.center': (id) => { const s = state.project.structures[stIndex(id)]; s.side = 0; s.rotation = 0; s.mode = 'path'; commit(); },
+  'st.center': (id) => {
+    const s = state.project.structures[stIndex(id)];
+    if (!s) return;
+    // «in corsia» vuol dire in mezzo ai due bordi, non sull'asse di costruzione
+    const f = frameAt(state.analysis.baked, s.station);
+    const o = ((f.left ?? f.width / 2) - (f.right ?? f.width / 2)) / 2;
+    s.side = G.round(o, 2); s.rotation = 0; s.mode = 'path';
+    commit();
+  },
   'st.snapValid': (id) => {
     const s = state.project.structures[stIndex(id)];
     const ranges = validStationRanges(state.project, state.analysis.baked, id);
@@ -1308,6 +1373,36 @@ function applyPanelWidth(px) {
 
 /* ------------------------------------------------------------------ avvio */
 
+/** misure dei lati con cui nasce il tratto dopo quello indicato: si continua
+ *  da dove finisce il precedente, così la carreggiata non salta senza motivo */
+function sidesAfter(i) {
+  const prev = state.project.track.elements[i];
+  const w = state.project.track.defaultWidth || 5;
+  if (!prev) return { widthStart: w, widthEnd: w };
+  const l = Number.isFinite(+prev.leftEnd) ? +prev.leftEnd : w / 2;
+  const r = Number.isFinite(+prev.rightEnd) ? +prev.rightEnd : w / 2;
+  return { leftStart: l, rightStart: r, leftEnd: l, rightEnd: r };
+}
+
+/** imposta la larghezza totale dividendola fra i due lati */
+function setWidth(el, w0, w1 = w0) {
+  el.leftStart = el.rightStart = G.round(Math.max(0, w0) / 2, 3);
+  el.leftEnd = el.rightEnd = G.round(Math.max(0, w1) / 2, 3);
+  syncWidths(el);
+}
+
+/** la larghezza totale è sempre la somma dei due lati */
+function syncWidths(el) {
+  const n = (v, d) => (Number.isFinite(+v) ? Math.max(0, +v) : d);
+  // un tratto vecchio può non avere ancora i lati: si ricavano dalla larghezza
+  const w0 = Number.isFinite(+el.widthStart) ? +el.widthStart : 5;
+  const w1 = Number.isFinite(+el.widthEnd) ? +el.widthEnd : w0;
+  el.leftStart = n(el.leftStart, w0 / 2); el.rightStart = n(el.rightStart, w0 / 2);
+  el.leftEnd = n(el.leftEnd, w1 / 2); el.rightEnd = n(el.rightEnd, w1 / 2);
+  el.widthStart = G.round(el.leftStart + el.rightStart, 3);
+  el.widthEnd = G.round(el.leftEnd + el.rightEnd, 3);
+}
+
 /* ------------------------------------------------- sfondo georeferenziato */
 
 /** sposta lo sfondo di `d` metri nel sistema del disegno */
@@ -1396,6 +1491,31 @@ const api = {
     if (info && info.level === 'bad') toast(info.reasons[0] || 'Tratto fuori regola', true);
   },
   previewTo,
+  /* trascinamento di una maniglia della carreggiata: allarga o stringe un
+     solo lato. Con Maiusc muove i due lati insieme, con Alt tutto il tratto. */
+  dragWidth(drag, wp) {
+    const el = state.project.track.elements.find((x) => x.id === drag.id);
+    if (!el) return;
+    const baked = state.analysis.baked;
+    const bel = baked.elements.find((x) => x.id === drag.id);
+    if (!bel) return;
+    const st = drag.where === 'start' ? bel.startStation : bel.endStation;
+    const f = frameAt(baked, st);
+    const n = G.leftOf(f.heading);
+    // distanza del puntatore dall'asse, misurata sul lato giusto
+    let d = G.dot(G.sub(wp, f.point), n);
+    if (drag.side === 'right') d = -d;
+    d = G.clamp(d, 0.2, 40);
+    if (state.snap) d = Math.round(d * 4) / 4;
+    const keys = [];
+    const sides = drag.both ? ['left', 'right'] : [drag.side];
+    const spots = drag.whole ? ['Start', 'End'] : [drag.where === 'start' ? 'Start' : 'End'];
+    for (const s of sides) for (const sp of spots) keys.push(s + sp);
+    for (const k of keys) el[k] = G.round(d, 2);
+    syncWidths(el);
+    live();
+  },
+
   /* trascinamento dello sfondo: sposta l'ancoraggio o lo ruota */
   dragBasemap(drag, wp) {
     const bm = state.project.basemap;

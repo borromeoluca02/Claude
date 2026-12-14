@@ -21,14 +21,28 @@ const esc = (s) => String(s == null ? '' : s).replace(/[<>&"]/g, (c) => ({ '<': 
 
 export function makeView(scale = 10, cx = 0, cy = 0) { return { scale, cx, cy }; }
 
+/**
+ * Inquadra l'area lasciando libero lo spazio occupato dalla barra strumenti a
+ * sinistra e dalla barra di stato in basso: così il disegno non finisce mai
+ * sotto ai comandi.
+ */
 export function fitView(project, W, H, pad = 60) {
-  pad = Math.min(pad, Math.max(18, Math.min(W, H) * 0.08));
+  const base = Math.min(pad, Math.max(16, Math.min(W, H) * 0.06));
+  const ins = {
+    left: Math.min(W * 0.22, base + (W > 520 ? 58 : 46)),
+    right: base,
+    top: base,
+    bottom: base + (H > 420 ? 34 : 18),
+  };
   const pts = [...project.area.points];
   const b = G.polygonBounds(pts.length >= 3 ? pts : [G.vec(0, 0), G.vec(50, 50)]);
-  const sx = (W - pad * 2) / Math.max(1, b.w);
-  const sy = (H - pad * 2) / Math.max(1, b.h);
-  const scale = G.clamp(Math.min(sx, sy), 0.5, 200);
-  return { scale, cx: (b.minX + b.maxX) / 2, cy: (b.minY + b.maxY) / 2 };
+  const availW = Math.max(60, W - ins.left - ins.right);
+  const availH = Math.max(60, H - ins.top - ins.bottom);
+  const scale = G.clamp(Math.min(availW / Math.max(1, b.w), availH / Math.max(1, b.h)), 0.5, 200);
+  // il centro dell'area va al centro dello spazio utile, non a quello del foglio
+  const cx = (b.minX + b.maxX) / 2 - ((ins.left - ins.right) / 2) / scale;
+  const cy = (b.minY + b.maxY) / 2 - ((ins.bottom - ins.top) / 2) / scale;
+  return { scale, cx, cy };
 }
 
 export function toScreen(view, W, H, p) {
@@ -211,6 +225,8 @@ function corridor(state, S) {
   }
 
   // bordi, un path per elemento così da colorarli secondo lo stato
+  const lastOf = (arr, ei) => { let q = null; for (const p of arr) if (p.ei === ei) q = p; return q; };
+  const firstOf = (arr, ei) => arr.find((p) => p.ei === ei) || null;
   baked.elements.forEach((el, ei) => {
     const lvl = (analysis.status[el.id] && analysis.status[el.id].level) || 'ok';
     const l = left.filter((p) => p.ei === ei);
@@ -218,6 +234,16 @@ function corridor(state, S) {
     const selCls = selection && selection.kind === 'element' && selection.id === el.id ? ' sel' : '';
     s += `<path class="edge ${lvl}${selCls}" data-pick="element" data-id="${el.id}" d="${pathOf(S, l)}"/>`;
     s += `<path class="edge ${lvl}${selCls}" data-pick="element" data-id="${el.id}" d="${pathOf(S, r)}"/>`;
+    // allargamento netto fra un tratto e il successivo: il gradino si chiude
+    // con un segmento, altrimenti il bordo sembrerebbe interrotto
+    const next = baked.elements[ei + 1];
+    if (!next) return;
+    for (const arr of [left, right]) {
+      const a = lastOf(arr, ei), b = firstOf(arr, ei + 1);
+      if (!a || !b) continue;
+      if (G.dist(a, b) < 0.02) continue;
+      s += `<path class="edge ${lvl} step" d="${pathOf(S, [a, b])}"/>`;
+    }
   });
 
   // asse: in modalità quota non si disegna
@@ -365,6 +391,8 @@ function startZone(state, S) {
     if (view.scale > 5) {
       const ang0 = screenAngle(baked.startHeading);
       const up = S(add(gate.center, mul(leftOf(baked.startHeading), gate.totalWidth / 2 + 2.3)));
+      // la barra degli strumenti copre la sinistra: l'etichetta resta visibile
+      up.x = Math.max(up.x, 86);
       const gateTxt = view.scale > 9
         ? `PARTENZA · ${gate.lanes} box ${fmt(gate.depth, 2)} × ${fmt(gate.laneWidth, 2)} m = fronte ${fmtM(gate.totalWidth, 2)}`
         : `PARTENZA · fronte ${fmtM(gate.totalWidth, 2)}`;
@@ -373,6 +401,7 @@ function startZone(state, S) {
       const runS = Math.min(gate.runout, baked.totalLength);
       const fr = frameAt(baked, runS / 2);
       const run = S(add(fr.point, mul(leftOf(fr.heading), -(gate.totalWidth / 2 + 1.5))));
+      run.x = Math.max(run.x, 86);
       const runTxt = `corsie guidate ${fmtM(gate.runout, 2)}`;
       s += label(run.x, run.y, runTxt, 'startLbl dim', screenAngle(fr.heading), ' text-anchor="middle"');
       reserve(run.x, run.y, runTxt, screenAngle(fr.heading));
@@ -610,7 +639,7 @@ function ghost(state, S) {
 
 /* maniglie di editing */
 function handles(state, S) {
-  const { analysis, mode, selection, project } = state;
+  const { analysis, mode, selection, project, view } = state;
   const baked = analysis.baked;
   if (mode === 'area' || mode === 'view') return '';
   let s = '<g class="handles">';
@@ -631,6 +660,25 @@ function handles(state, S) {
       const c = S(el.center);
       s += `<circle class="arcCenter" cx="${c.x.toFixed(1)}" cy="${c.y.toFixed(1)}" r="3"/>`;
       s += `<line class="hLink" x1="${c.x.toFixed(1)}" y1="${c.y.toFixed(1)}" x2="${q.x.toFixed(1)}" y2="${q.y.toFixed(1)}"/>`;
+    }
+  }
+
+  // maniglie della carreggiata: una per lato, all'inizio e alla fine del
+  // tratto scelto. Si trascinano per allargare o stringere quel solo lato.
+  if (view.scale > 4 && selection && selection.kind === 'element') {
+    const el = baked.elements.find((e) => e.id === selection.id);
+    if (el) {
+      for (const where of ['start', 'end']) {
+        const st = where === 'start' ? el.startStation : el.endStation;
+        const f = frameAt(baked, st);
+        const n = leftOf(f.heading);
+        for (const side of ['left', 'right']) {
+          const d = side === 'left' ? f.left : -f.right;
+          const p = S(add(f.point, mul(n, d)));
+          s += `<circle class="h width" data-pick="width" data-id="${el.id}" data-side="${side}" data-where="${where}"`
+            + ` cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="6"/>`;
+        }
+      }
     }
   }
   return s + '</g>';

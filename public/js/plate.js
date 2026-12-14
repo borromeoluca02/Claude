@@ -146,9 +146,12 @@ function titleBlock(project, analysis, lay, opts, pageNo, pageTot, scale, sheetT
   const c1 = t.x + 2.5;
   const line = (x, i, label, val, cls = 't22') =>
     T(x, r1 + 4.2 + i * 3.6, label, cls + ' gray') + T(x + 26, r1 + 4.2 + i * 3.6, val, cls + ' b');
+  // con carreggiata asimmetrica il regolamento misura in mezzeria
+  const race = s.asymmetric ? s.raceCenterLength : s.raceLength;
   o += s.laps > 1 || s.finishAt !== null
-    ? line(c1, 0, 'Sviluppo di gara', `${n2(s.raceLength)} m${s.laps > 1 ? ` (${s.laps} passaggi)` : ` (giro ${n2(s.totalLength)} m)`}`)
-    : line(c1, 0, 'Sviluppo asse', `${n2(s.totalLength)} m`);
+    ? line(c1, 0, s.asymmetric ? 'Gara in mezzeria' : 'Sviluppo di gara',
+      `${n2(race)} m${s.laps > 1 ? ` (${s.laps} passaggi)` : ` (giro ${n2(s.totalLength)} m)`}`)
+    : line(c1, 0, s.asymmetric ? 'Sviluppo in mezzeria' : 'Sviluppo asse', `${n2(race)} m`);
   o += line(c1, 1, 'Rettilinei / curve', `${n1(s.straightLength)} / ${n1(s.curveLength)} m`);
   o += line(c1, 2, 'Curve (dx / sx)', `${s.curveCount} (${s.curvesRight} / ${s.curvesLeft})`);
   o += line(c1, 3, 'Larghezza corsia', `${n2(s.minWidth)} – ${n2(s.maxWidth)} m`);

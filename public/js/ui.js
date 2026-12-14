@@ -154,7 +154,7 @@ function areaPanel(state) {
     </table></div>
     <div class="row">
       ${btn('area.addVertex', '+ Vertice')}
-      ${btn('area.toggleEdit', state.mode === 'area' ? '✓ Modifica area' : 'Modifica area', state.mode === 'area' ? 'primary' : '')}
+      ${btn('area.toggleEdit', state.mode === 'area' ? 'Modifica area attiva' : 'Modifica area', state.mode === 'area' ? 'primary' : '')}
       ${btn('area.normalize', 'Porta a origine')}
     </div>
   </section>
@@ -172,8 +172,8 @@ export function basemapSection(state) {
   <section class="grp">
     <h3>Sfondo satellitare ${bm.on ? `<span class="dim">${bm.locked ? 'fissato' : 'libero'}</span>` : ''}</h3>
     <div class="row">
-      ${btn('map.toggle', bm.on ? '✓ Sfondo acceso' : 'Accendi lo sfondo', bm.on ? 'primary' : '')}
-      ${bm.on ? btn('map.lock', bm.locked ? '🔒 Fissato' : '🔓 Fissa lo sfondo', bm.locked ? 'primary' : '') : ''}
+      ${btn('map.toggle', bm.on ? 'Sfondo acceso' : 'Accendi lo sfondo', bm.on ? 'primary' : '')}
+      ${bm.on ? btn('map.lock', bm.locked ? 'Sfondo fissato' : 'Fissa lo sfondo', bm.locked ? 'primary' : '') : ''}
     </div>
     ${bm.on ? `
     <div class="flds">
@@ -198,7 +198,7 @@ export function basemapSection(state) {
     </div>
     ${rng('Trasparenza', 'basemap.opacity', bm.opacity, { min: 0.1, max: 1, step: 0.05 })}
     <div class="row">
-      ${btn('map.move', state.mode === 'map' ? '✓ Sto spostando lo sfondo' : 'Sposta o ruota lo sfondo', state.mode === 'map' ? 'primary' : '', '')}
+      ${btn('map.move', state.mode === 'map' ? 'Sto spostando lo sfondo' : 'Sposta o ruota lo sfondo', state.mode === 'map' ? 'primary' : '', '')}
       ${state.mode === 'map' ? `<div class="seg mini">
         <button class="segb${state.mapDrag !== 'rotate' ? ' on' : ''}" data-act="map.drag:move">Sposta</button>
         <button class="segb${state.mapDrag === 'rotate' ? ' on' : ''}" data-act="map.drag:rotate">Ruota</button>
@@ -241,8 +241,26 @@ function trackPanel(state) {
         num('Angolo', `track.elements.${i}.angle`, el.angle, { step: 5, unit: '°', min: 1, max: 350 }) +
         sel('Senso', `track.elements.${i}.dir`, el.dir, [['left', 'Sinistra'], ['right', 'Destra']])
       : num('Lunghezza', `track.elements.${i}.length`, el.length, { step: 0.5, min: 0.2 });
-    const widths = num('Largh. inizio', `track.elements.${i}.widthStart`, el.widthStart, { step: 0.25, min: 0.5 }) +
-      num('Largh. fine', `track.elements.${i}.widthEnd`, el.widthEnd, { step: 0.25, min: 0.5 });
+    const asimm = Math.abs(el.leftStart - el.rightStart) > 0.01 || Math.abs(el.leftEnd - el.rightEnd) > 0.01;
+    const varia = Math.abs(el.widthStart - el.widthEnd) > 0.01;
+    const widths = `
+      <div class="subHead">Carreggiata
+        <span class="dim">${fmtM(el.widthStart, 2)}${varia ? ` → ${fmtM(el.widthEnd, 2)}` : ''}</span>
+        ${asimm ? badge('warn', 'asimmetrica') : ''}
+      </div>
+      <div class="flds">
+        ${num('Sinistra <small>a inizio tratto</small>', `track.elements.${i}.leftStart`, el.leftStart, { step: 0.25, min: 0 })}
+        ${num('Sinistra <small>a fine tratto</small>', `track.elements.${i}.leftEnd`, el.leftEnd, { step: 0.25, min: 0 })}
+        ${num('Destra <small>a inizio tratto</small>', `track.elements.${i}.rightStart`, el.rightStart, { step: 0.25, min: 0 })}
+        ${num('Destra <small>a fine tratto</small>', `track.elements.${i}.rightEnd`, el.rightEnd, { step: 0.25, min: 0 })}
+      </div>
+      <div class="row tight">
+        ${btn('el.wUniform', 'Uguale su tutto il tratto', 'mini', el.id)}
+        ${btn('el.wSym', 'Rendi simmetrica', 'mini', el.id)}
+        ${i > 0 ? btn('el.wBlend', 'Raccorda dal precedente', 'mini', el.id) : ''}
+        ${i > 0 ? btn('el.wStep', 'Gradino netto', 'mini', el.id) : ''}
+      </div>
+      <p class="hint small">Le due misure sono le distanze dall'asse ai bordi: con valori diversi la corsia si allarga solo da un lato. Sul disegno, selezionando il tratto, compaiono quattro maniglie verdi da trascinare: <b>Maiusc</b> muove i due lati insieme, <b>Alt</b> tutto il tratto.</p>`;
     const reasons = (st[el.id] && st[el.id].reasons || []).map((r) => `<li>${e(r)}</li>`).join('');
     // su una curva si esplicitano i tre raggi, per non confondere interno e asse
     let radiiNote = '';
@@ -253,8 +271,9 @@ function trackPanel(state) {
     }
     return `<div class="elCard ${lvl}${selCls}" data-el="${el.id}">
       ${head}
-      <div class="flds">${fields}${widths}</div>
+      <div class="flds">${fields}</div>
       ${radiiNote}
+      ${widths}
       ${reasons ? `<ul class="reasons">${reasons}</ul>` : ''}
       <div class="row tight">
         ${btn('el.up', '↑', 'mini', el.id)}${btn('el.down', '↓', 'mini', el.id)}
@@ -270,7 +289,7 @@ function trackPanel(state) {
   <section class="grp">
     <h3>Strumenti</h3>
     <div class="row">
-      ${btn('tool:draw', state.tool === 'draw' ? '✓ Sto disegnando' : '✏️ Disegna percorso', state.tool === 'draw' ? 'primary' : '')}
+      ${btn('tool:draw', state.tool === 'draw' ? 'Sto disegnando' : 'Disegna percorso', state.tool === 'draw' ? 'primary' : '')}
       ${btn('track.closeLoop', 'Chiudi verso la partenza')}
       ${btn('clear.open:track', 'Svuota…', 'danger')}
     </div>
@@ -527,7 +546,7 @@ function autoPanel(state) {
   </section>
   <section class="grp">
     <h3>Generazione</h3>
-    <div class="row">${btn('gen.run', '⚙️ Genera opzioni', 'primary')}${btn('gen.runMore', 'Altre varianti')}</div>
+    <div class="row">${btn('gen.run', 'Genera opzioni', 'primary')}${btn('gen.runMore', 'Altre varianti')}</div>
     ${state.generating ? '<p class="hint">Sto calcolando…</p>' : ''}
     <div class="cands">${cands || '<p class="hint">Nessuna opzione ancora generata.</p>'}</div>
   </section>`;
@@ -587,6 +606,7 @@ function checkPanel(state) {
     <h3>Dati del percorso</h3>
     <table class="tbl kv">
       <tr><th>Sviluppo asse</th><td>${fmtM(s.totalLength, 2)}</td></tr>
+      ${s.asymmetric ? `<tr><th>Sviluppo in mezzeria <span class="dim">misura di regolamento</span></th><td>${fmtM(s.centerLength, 2)}</td></tr>` : ''}
       <tr><th>di cui rettilinei</th><td>${fmtM(s.straightLength, 2)}</td></tr>
       <tr><th>di cui curve</th><td>${fmtM(s.curveLength, 2)}</td></tr>
       <tr><th>Curve</th><td>${s.curveCount} (${radii})</td></tr>
@@ -795,11 +815,22 @@ export function clearDialogHTML(state) {
 /* icone vettoriali dei tasti: più chiare di un'emoji per rettilineo,
    curva, arrivo e quota */
 const ICO = {
-  straight: `<svg class="ico" viewBox="0 0 20 20" aria-hidden="true"><path d="M2 14h10" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M16 3.5v7M12.5 7h7" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>`,
-  arc: `<svg class="ico" viewBox="0 0 20 20" aria-hidden="true"><path d="M2.6 17.4A12 12 0 0 1 11 6.2" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/><path d="M16 3.5v7M12.5 7h7" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"/></svg>`,
-  finish: `<svg class="ico" viewBox="0 0 20 20" aria-hidden="true"><path d="M3.6 2.2v15.6" fill="none" stroke="currentColor" stroke-width="2"/><g fill="currentColor"><rect x="5.6" y="3" width="4" height="3.4"/><rect x="13.6" y="3" width="4" height="3.4"/><rect x="9.6" y="6.4" width="4" height="3.4"/></g><rect x="5.6" y="3" width="12" height="6.8" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>`,
-  globe: `<svg class="ico" viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7.2" fill="none" stroke="currentColor" stroke-width="1.8"/><ellipse cx="10" cy="10" rx="3.1" ry="7.2" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M3 7.6h14M3 12.4h14" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>`,
-  quota: `<svg class="ico" viewBox="0 0 20 20" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round"><path d="M3 10h14"/><path d="M3 5.5v9M17 5.5v9"/><path d="M6 7.5 3.5 10 6 12.5M14 7.5l2.5 2.5L14 12.5"/></g></svg>`,
+  plus: `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5.5v13M5.5 12h13"/></svg>`,
+  minus: `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 12h13"/></svg>`,
+  fit: `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V5.5a1.5 1.5 0 0 1 1.5-1.5H9"/><path d="M15 4h3.5A1.5 1.5 0 0 1 20 5.5V9"/><path d="M20 15v3.5a1.5 1.5 0 0 1-1.5 1.5H15"/><path d="M9 20H5.5A1.5 1.5 0 0 1 4 18.5V15"/></svg>`,
+  labels: `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h10M4 12h16M4 17h7"/><path d="M17 5.5v3M15.5 7h3"/></svg>`,
+  grid: `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="1.6"/><path d="M9.3 4v16M14.7 4v16M4 9.3h16M4 14.7h16"/></svg>`,
+  pencil: `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m4.5 19.5 1-4 10-10a1.8 1.8 0 0 1 2.5 0l.5.5a1.8 1.8 0 0 1 0 2.5l-10 10z"/><path d="m14 7 3 3"/></svg>`,
+  straight: `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 14h10"/><path d="M17.5 5.5v7M14 9h7"/></svg>`,
+  arc: `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.2 18.5A12 12 0 0 1 11 7"/><path d="M17.5 5.5v7M14 9h7"/></svg>`,
+  flag: `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5.5 3.5v17"/><path d="M5.5 5h13v7.5h-13z"/><path d="M5.5 5h4.3v3.7H5.5zM14.2 5h4.3v3.7h-4.3zM9.8 8.7h4.4v3.8H9.8z" fill="currentColor" stroke="none"/></svg>`,
+  ruler: `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 12h17"/><path d="M3.5 8v8M20.5 8v8"/><path d="m7 9-2.5 3L7 15M17 9l2.5 3-2.5 3"/></svg>`,
+  area: `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3.5 17.5 7 6.5l6.5 3.5L20.5 6l-2.5 11.5z"/><circle cx="7" cy="6.5" r="1.4"/><circle cx="20.5" cy="6" r="1.4"/><circle cx="18" cy="18" r="1.4"/><circle cx="3.5" cy="17.5" r="1.4"/></svg>`,
+  globe: `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="8"/><ellipse cx="12" cy="12" rx="3.4" ry="8"/><path d="M4.4 9.2h15.2M4.4 14.8h15.2"/></svg>`,
+  blocks: `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3.5" y="13" width="7" height="6.5" rx="1"/><rect x="13.5" y="13" width="7" height="6.5" rx="1"/><rect x="8.5" y="4.5" width="7" height="6.5" rx="1"/></svg>`,
+  wand: `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 19 16 8"/><path d="m14.5 4.5 1.2 2.6 2.8 1-2.8 1-1.2 2.6-1.1-2.6-2.9-1 2.9-1z"/><path d="M19 14.5l.7 1.5 1.6.6-1.6.6-.7 1.5-.7-1.5-1.6-.6 1.6-.6z"/></svg>`,
+  nodes: `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 17.5c0-6 4.5-11 12-11"/><circle cx="6" cy="17.5" r="2.3"/><circle cx="18" cy="6.5" r="2.3"/></svg>`,
+  trash: `<svg class="ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 6.5h15"/><path d="M9 6.5V5a1 1 0 0 1 1-1h4a1 1 0 0 1 1 1v1.5"/><path d="M6.5 6.5 7.4 19a1 1 0 0 0 1 .9h7.2a1 1 0 0 0 1-.9l.9-12.5"/><path d="M10 10v6M14 10v6"/></svg>`,
 };
 
 const toolBtn = (act, icon, label, on = false, cls = '') =>
@@ -809,26 +840,26 @@ export function toolbarHTML(state) {
   const t = state.tool || '';
   const picking = t.startsWith('add:');
   return [
-    toolBtn('view.zoomIn', '＋', 'Ingrandisci'),
-    toolBtn('view.zoomOut', '−', 'Riduci'),
-    toolBtn('view.fit', '⤢', 'Inquadra tutto'),
-    toolBtn('labels.toggle', '🔠', 'Mostra o nascondi le quote', state.showLabels !== false),
-    toolBtn('snap.toggle', '⊞', 'Aggancio alla griglia (25 cm)', !!state.snap),
+    toolBtn('view.zoomIn', ICO.plus, 'Ingrandisci'),
+    toolBtn('view.zoomOut', ICO.minus, 'Riduci'),
+    toolBtn('view.fit', ICO.fit, 'Inquadra tutto'),
+    toolBtn('labels.toggle', ICO.labels, 'Mostra o nascondi le quote', state.showLabels !== false),
+    toolBtn('snap.toggle', ICO.grid, 'Aggancio alla griglia (25 cm)', !!state.snap),
     '<div class="ftSep"></div>',
-    toolBtn('tool:draw', '✏️', 'Disegna il percorso', t === 'draw'),
+    toolBtn('tool:draw', ICO.pencil, 'Disegna il percorso', t === 'draw'),
     toolBtn('el.addStraight', ICO.straight, 'Aggiungi un rettilineo in coda'),
     toolBtn('el.addArc', ICO.arc, 'Aggiungi una curva in coda'),
-    toolBtn('tool:finish', ICO.finish, 'Sposta la linea di arrivo sul percorso', t === 'finish'),
-    toolBtn('mode.quota', ICO.quota, 'Modalità quota: tutto bloccato, misuri sulla pista', state.mode === 'quota'),
+    toolBtn('tool:finish', ICO.flag, 'Sposta la linea di arrivo sul percorso', t === 'finish'),
+    toolBtn('mode.quota', ICO.ruler, 'Modalità quota: tutto bloccato, misuri sulla pista', state.mode === 'quota'),
     '<div class="ftSep"></div>',
-    toolBtn('fly:add', '📐', 'Opzioni dei tratti del percorso', state.flyout === 'add'),
-    toolBtn('area.toggleEdit', '🗺️', 'Modifica i lati dell\'area', state.mode === 'area'),
+    toolBtn('fly:add', ICO.nodes, 'Opzioni dei tratti del percorso', state.flyout === 'add'),
+    toolBtn('area.toggleEdit', ICO.area, 'Modifica i lati dell\'area', state.mode === 'area'),
     toolBtn('fly:map', ICO.globe, 'Sfondo satellitare sotto il disegno',
       state.flyout === 'map' || state.mode === 'map' || !!(state.project.basemap && state.project.basemap.on)),
-    toolBtn('fly:struct', '🧱', 'Libreria ostacoli', state.flyout === 'struct' || picking),
-    toolBtn('fly:gen', '⚙️', 'Genera il percorso', state.flyout === 'gen'),
+    toolBtn('fly:struct', ICO.blocks, 'Libreria ostacoli', state.flyout === 'struct' || picking),
+    toolBtn('fly:gen', ICO.wand, 'Genera il percorso', state.flyout === 'gen'),
     '<div class="ftSep"></div>',
-    toolBtn('clear.open:all', '🗑', 'Svuota il disegno', false, 'danger'),
+    toolBtn('clear.open:all', ICO.trash, 'Svuota il disegno', false, 'danger'),
   ].join('');
 }
 
@@ -860,9 +891,9 @@ export function flyoutHTML(state) {
     return `<div class="flyBox wide">${head('Sfondo satellitare')}
       <div class="flyBody">
         <div class="flyRow">
-          ${btn('map.toggle', bm.on ? '✓ Acceso' : 'Accendi', bm.on ? 'primary' : '')}
-          ${bm.on ? btn('map.lock', bm.locked ? '🔒 Fissato' : '🔓 Fissa', bm.locked ? 'primary' : '') : ''}
-          ${bm.on && !bm.locked ? btn('map.move', state.mode === 'map' ? '✓ Sposto' : 'Sposta/ruota', state.mode === 'map' ? 'primary' : '') : ''}
+          ${btn('map.toggle', bm.on ? 'Acceso' : 'Accendi', bm.on ? 'primary' : '')}
+          ${bm.on ? btn('map.lock', bm.locked ? 'Fissato' : 'Fissa', bm.locked ? 'primary' : '') : ''}
+          ${bm.on && !bm.locked ? btn('map.move', state.mode === 'map' ? 'Sposto' : 'Sposta/ruota', state.mode === 'map' ? 'primary' : '') : ''}
         </div>
         ${bm.on ? `
         <div class="flds">
@@ -915,7 +946,7 @@ export function flyoutHTML(state) {
         </div>
         ${chk('Ammetti anelli con un secondo passaggio', 'genParams.closedLoop', gp.closedLoop !== false)}
         <div class="flyRow">
-          ${btn('gen.runHere', '⚙️ Genera ora', 'primary')}
+          ${btn('gen.runHere', 'Genera ora', 'primary')}
           ${btn('tab:auto', 'Tutti i parametri')}
         </div>
         ${state.generating ? '<p class="hint">Sto calcolando…</p>' : ''}

@@ -118,10 +118,10 @@ export function makeArea(shape = 'rect', params = {}) {
 
 export function defaultTrackElements(width = 5) {
   return [
-    { id: uid('el'), type: 'straight', length: 18, widthStart: width, widthEnd: width },
-    { id: uid('el'), type: 'arc', radius: 8, angle: 180, dir: 'left', widthStart: width, widthEnd: width },
-    { id: uid('el'), type: 'straight', length: 18, widthStart: width, widthEnd: width },
-    { id: uid('el'), type: 'arc', radius: 8, angle: 180, dir: 'left', widthStart: width, widthEnd: width },
+    makeElement('straight', { length: 18, widthStart: width }),
+    makeElement('arc', { radius: 8, angle: 180, dir: 'left', widthStart: width }),
+    makeElement('straight', { length: 18, widthStart: width }),
+    makeElement('arc', { radius: 8, angle: 180, dir: 'left', widthStart: width }),
   ];
 }
 
@@ -205,22 +205,44 @@ export function makeStructure(key, station = 0, opts = {}) {
   };
 }
 
+/**
+ * La carreggiata è descritta per lato: `leftStart/leftEnd` e
+ * `rightStart/rightEnd` sono le distanze dall'asse ai due bordi, all'inizio e
+ * alla fine del tratto. Così si può allargare o stringere anche un solo lato.
+ * `widthStart/widthEnd` restano la somma dei due lati: tutti i controlli di
+ * regolamento continuano a ragionare sulla larghezza totale.
+ */
+export function elementSides(opts = {}, fallback = 5) {
+  const n = (v) => (Number.isFinite(+v) && +v >= 0 ? +v : null);
+  const w0 = n(opts.widthStart) ?? fallback;
+  const w1 = n(opts.widthEnd) ?? w0;
+  const leftStart = n(opts.leftStart) ?? w0 / 2;
+  const rightStart = n(opts.rightStart) ?? w0 / 2;
+  // se un lato è dato solo all'inizio, resta costante per tutto il tratto
+  const leftEnd = n(opts.leftEnd) ?? (n(opts.leftStart) !== null ? leftStart : w1 / 2);
+  const rightEnd = n(opts.rightEnd) ?? (n(opts.rightStart) !== null ? rightStart : w1 / 2);
+  return {
+    leftStart, rightStart, leftEnd, rightEnd,
+    widthStart: leftStart + rightStart,
+    widthEnd: leftEnd + rightEnd,
+  };
+}
+
 export function makeElement(type, opts = {}) {
+  const sides = elementSides(opts);
   if (type === 'arc') {
     return {
       id: uid('el'), type: 'arc',
       radius: opts.radius ?? 8,
       angle: opts.angle ?? 90,
       dir: opts.dir || 'left',
-      widthStart: opts.widthStart ?? 5,
-      widthEnd: opts.widthEnd ?? opts.widthStart ?? 5,
+      ...sides,
     };
   }
   return {
     id: uid('el'), type: 'straight',
     length: opts.length ?? 10,
-    widthStart: opts.widthStart ?? 5,
-    widthEnd: opts.widthEnd ?? opts.widthStart ?? 5,
+    ...sides,
   };
 }
 
@@ -269,21 +291,20 @@ export function normalizeProject(raw) {
     closed: !!t.closed,
     ...migrateLapsFinish(t),
     elements: (Array.isArray(t.elements) ? t.elements : []).map((e) => {
-      const w0 = +(e.widthStart ?? t.defaultWidth ?? 5);
-      const w1 = +(e.widthEnd ?? w0);
+      const sides = elementSides(e, t.defaultWidth ?? 5);
       if (e.type === 'arc') {
         return {
           id: e.id || uid('el'), type: 'arc',
-          radius: Math.max(0.5, +e.radius || 8),
+          radius: Math.max(0, +e.radius || 0),
           angle: G.clamp(+e.angle || 90, 1, 350),
           dir: e.dir === 'right' ? 'right' : 'left',
-          widthStart: w0, widthEnd: w1,
+          ...sides,
         };
       }
       return {
         id: e.id || uid('el'), type: 'straight',
         length: Math.max(0.2, +e.length || 10),
-        widthStart: w0, widthEnd: w1,
+        ...sides,
       };
     }),
   };
